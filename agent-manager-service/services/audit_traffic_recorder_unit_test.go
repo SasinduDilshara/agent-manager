@@ -180,3 +180,25 @@ func TestAuditTrafficRecorder_CleansWhatAGatewayCallerControls(t *testing.T) {
 	require.NoError(t, NewAuditTrafficRecorder(repo).Record(context.Background(), []audittrafficv1.Record{rec}))
 	assert.Nil(t, stored[0].Raw, "only an object is kept")
 }
+
+// Identifiers are kept as they are, even one that looks high-entropy (an
+// artifact name ends in a generated id): only free text is masked.
+func TestAuditTrafficRecorder_KeepsIdentifiersUnmasked(t *testing.T) {
+	var stored []models.AuditTrafficEventRow
+	repo := &repomocks.AuditRepositoryMock{
+		InsertTrafficEventsFunc: func(_ context.Context, rows []models.AuditTrafficEventRow) error {
+			stored = rows
+			return nil
+		},
+	}
+	const server = "e2e-aud-mcp-proxy-dcb7c519-primary-01a260d46441749da5c2bcbfca256965"
+	rec := validTrafficRecord()
+	rec.MCP = &audittrafficv1.MCP{Server: server, Method: "initialize"}
+	rec.Raw = json.RawMessage(`{"api":{"name":"` + server + `"},"mcp":{"sessionId":"037e4064-7f6f-4965-ae42-d9dfe4b2f648"}}`)
+	require.NoError(t, NewAuditTrafficRecorder(repo).Record(context.Background(), []audittrafficv1.Record{rec}))
+	require.Len(t, stored, 1)
+	assert.Contains(t, *stored[0].Details, server)
+	assert.Contains(t, *stored[0].Raw, server)
+	assert.NotContains(t, *stored[0].Details+*stored[0].Raw, "REDACTED:high-entropy")
+	assert.Contains(t, *stored[0].Details, "[REDACTED:jwt]", "free text is still masked")
+}

@@ -23,6 +23,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -78,6 +79,9 @@ type Index struct {
 	byName map[string]*AgentRef
 	// byFingerprint is an API key by the gateway's keyed fingerprint of it.
 	byFingerprint map[string]keyRef
+	// resolvesKeys is whether API keys are resolved: the index was built
+	// with the fingerprint key.
+	resolvesKeys bool
 }
 
 func newIndex() *Index {
@@ -126,6 +130,17 @@ func (i *Index) key(tokenID string) (keyRef, bool) {
 	return k, ok && tokenID != ""
 }
 
+// unknownKey reports whether the line's caller used an API key, by its
+// fingerprint, that the index does not know. Only an index that resolves
+// keys (one built with the fingerprint key) can know one.
+func (i *Index) unknownKey(l *Line) bool {
+	if !i.resolvesKeys || l.Auth == nil || !strings.HasPrefix(l.Auth.TokenID, fingerprintPrefix) {
+		return false
+	}
+	_, ok := i.byFingerprint[l.Auth.TokenID]
+	return !ok
+}
+
 // setArtifact records an artifact's agent; a second, different agent makes it
 // ambiguous, so it names none.
 func (i *Index) setArtifact(key string, ref AgentRef) {
@@ -170,12 +185,20 @@ type IndexSource struct {
 
 type cachedIndex struct {
 	idx     *Index
+	built   time.Time
 	expires time.Time
 }
 
 // indexTTL is how long an index is reused. A key or proxy made since is
-// attributed once it expires.
+// attributed once it expires, or sooner when a batch uses a key the index
+// does not know (Fresh).
 const indexTTL = 30 * time.Second
+
+// indexMinAge is how soon after it was built an index may be rebuilt for a
+// key it does not know: an unknown key is most often one made since, but a
+// key the organization never had stays unknown, and must not make every
+// batch rebuild the index.
+const indexMinAge = 2 * time.Second
 
 // maxCachedOrgs bounds the cache; past it, the cache starts afresh.
 const maxCachedOrgs = 10000
@@ -204,6 +227,24 @@ func (s *IndexSource) Index(ctx context.Context, orgID string) (*Index, error) {
 		return c.idx, nil
 	}
 	s.mu.Unlock()
+	return s.rebuild(ctx, orgID, now)
+}
+
+// Fresh returns the organization's index rebuilt, unless the cached one was
+// built within indexMinAge, for a batch that uses a key the cached index
+// does not know.
+func (s *IndexSource) Fresh(ctx context.Context, orgID string) (*Index, error) {
+	now := s.now()
+	s.mu.Lock()
+	if c, ok := s.cache[orgID]; ok && now.Sub(c.built) < indexMinAge {
+		s.mu.Unlock()
+		return c.idx, nil
+	}
+	s.mu.Unlock()
+	return s.rebuild(ctx, orgID, now)
+}
+
+func (s *IndexSource) rebuild(ctx context.Context, orgID string, now time.Time) (*Index, error) {
 	idx, err := s.build(ctx, orgID)
 	if err != nil {
 		return nil, err
@@ -212,7 +253,7 @@ func (s *IndexSource) Index(ctx context.Context, orgID string) (*Index, error) {
 	if len(s.cache) >= maxCachedOrgs {
 		s.cache = map[string]cachedIndex{}
 	}
-	s.cache[orgID] = cachedIndex{idx: idx, expires: now.Add(s.ttl)}
+	s.cache[orgID] = cachedIndex{idx: idx, built: now, expires: now.Add(s.ttl)}
 	s.mu.Unlock()
 	return idx, nil
 }
@@ -313,6 +354,7 @@ func (s *IndexSource) build(ctx context.Context, orgID string) (*Index, error) {
 	}
 
 	if s.fingerprintKey != nil {
+		idx.resolvesKeys = true
 		keys, err := s.repo.ListAPIKeys(ctx, orgID)
 		if err != nil {
 			return nil, err

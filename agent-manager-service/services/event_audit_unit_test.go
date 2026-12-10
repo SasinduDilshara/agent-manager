@@ -110,6 +110,29 @@ func TestEventDispatcher_RecordsADeliveredEvent(t *testing.T) {
 	assert.Equal(t, "fake", e.Details["destinationKind"])
 }
 
+// The delivery row keeps its agent by id, so an agent deleted since (always,
+// for agent.deleted) reads back unnamed; the record takes the event's.
+func TestEventDispatcher_RecordNamesTheAgentOfAnEventAboutADeletedAgent(t *testing.T) {
+	f := newDispatcherFixture(t)
+	_, _, body := queuedDelivery(t, f)
+	get := f.repo.GetDeliveryFunc
+	f.repo.GetDeliveryFunc = func(ctx context.Context, dest uuid.UUID, eventID string) (*models.EventDelivery, error) {
+		d, err := get(ctx, dest, eventID)
+		if d != nil {
+			d.AgentName = "" // as the row reads back once its agent is gone
+		}
+		return d, err
+	}
+	f.driver.result = eventdestinations.Result{StatusCode: http.StatusOK}
+	ctx, rec := capturingCtx()
+	f.dispatcher.handleDelivery(ctx, &answeredMessage{data: body, attempt: 1})
+
+	got := rec.of(audit.ActionSystemEventDelivery)
+	require.Len(t, got, 1)
+	assert.Equal(t, "payments", got[0].ProjectName)
+	assert.Equal(t, "refund-agent", got[0].AgentName)
+}
+
 func TestEventDispatcher_RecordsOnlyTheFinalFailure(t *testing.T) {
 	f := newDispatcherFixture(t)
 	_, _, body := queuedDelivery(t, f)

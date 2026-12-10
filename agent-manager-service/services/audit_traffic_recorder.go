@@ -224,9 +224,11 @@ func auditTrafficRow(rec *audittrafficv1.Record) (models.AuditTrafficEventRow, e
 
 // cleanJSON re-encodes a JSON object with every string, key and value, free
 // of control characters (PostgreSQL refuses a NUL in JSONB, and a NUL in one
-// call's tool name must not block a gateway's whole batch) and with
-// credential-shaped text masked: a gateway's error text can echo an
-// upstream's reply. Anything that is not a JSON object is dropped.
+// call's tool name must not block a gateway's whole batch), and with
+// credential-shaped text masked in the free-text fields (freeTextKeys): a
+// gateway's error text can echo an upstream's reply, and a path or URL can
+// carry a key. Identifiers are kept as they are: masking them would hide what
+// a record is about. Anything that is not a JSON object is dropped.
 func cleanJSON(b []byte) ([]byte, bool) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.UseNumber()
@@ -234,26 +236,38 @@ func cleanJSON(b []byte) ([]byte, bool) {
 	if err := dec.Decode(&v); err != nil {
 		return nil, false
 	}
-	out, err := json.Marshal(cleanValue(v))
+	out, err := json.Marshal(cleanValue("", v))
 	if err != nil {
 		return nil, false
 	}
 	return out, true
 }
 
-func cleanValue(v any) any {
+// freeTextKeys are the traffic-log and details fields whose text a caller or
+// an upstream chooses, rather than the gateway: error messages and reasons,
+// and paths and URLs.
+var freeTextKeys = map[string]bool{
+	"errorMessage": true, "message": true, "reason": true,
+	"path": true, "pathTemplate": true, "destination": true, "resourceUri": true,
+}
+
+func cleanValue(key string, v any) any {
 	switch t := v.(type) {
 	case string:
-		return audit.MaskSecretShaped(stripControl(t))
+		s := stripControl(t)
+		if freeTextKeys[key] {
+			s = audit.MaskSecretShaped(s)
+		}
+		return s
 	case map[string]any:
 		m := make(map[string]any, len(t))
 		for k, val := range t {
-			m[stripControl(k)] = cleanValue(val)
+			m[stripControl(k)] = cleanValue(k, val)
 		}
 		return m
 	case []any:
 		for i := range t {
-			t[i] = cleanValue(t[i])
+			t[i] = cleanValue(key, t[i])
 		}
 		return t
 	default:

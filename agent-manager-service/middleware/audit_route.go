@@ -27,6 +27,7 @@ import (
 	"unicode"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
@@ -201,6 +202,41 @@ func nameEnvelopeResource(e *audit.Event, meta audit.RouteMeta, params []pathPar
 	if e.ResourceType == "" && e.ResourceID == "" && e.ResourceName == "" {
 		e.ResourceType, e.ResourceID, e.ResourceName = envelopeResource(meta, params, rec)
 	}
+	scopeCreated(e, meta, rec)
+}
+
+// scopeCreated places a successful create's record in the project and agent
+// of what it created, when the request's path did not name them: a project's
+// own create is in that project and an agent's in its agent, and a document
+// names the project and agent it lives in with its annotations. A create
+// whose project is in its body (POST /agents, /llm-proxies, ...) is otherwise
+// found by no project filter.
+func scopeCreated(e *audit.Event, meta audit.RouteMeta, rec *responseRecorder) {
+	kind, verb := actionParts(meta.Action)
+	if verb != "create" || rec.Status() < http.StatusOK || rec.Status() >= http.StatusMultipleChoices {
+		return
+	}
+	created := responseIdentity(rec.body())
+	name := created.name
+	if name == "" {
+		name = created.id
+	}
+	if e.ProjectName == "" {
+		switch {
+		case created.project != "":
+			e.ProjectName = created.project
+		case kind == "project":
+			e.ProjectName = name
+		}
+	}
+	if e.AgentName == "" {
+		switch {
+		case created.agent != "":
+			e.AgentName = created.agent
+		case kind == "agent":
+			e.AgentName = name
+		}
+	}
 }
 
 // envelopeCaptureLimit bounds how much of a write's response body is kept for
@@ -265,8 +301,8 @@ func formatPathParams(params []pathParam) []string {
 //     only when the action is about the parent;
 //   - for a create that succeeded, the object the response returned, when no
 //     path parameter identified it (the created object is the action's own):
-//     its uuid or id, or, when it has neither, its name or handle, as an
-//     object keyed by its name (a project, an agent) returns. A response id is
+//     its uuid or id (a document's metadata.uid), or, when it has neither, its
+//     name or handle, as an object keyed by its name returns. A response id is
 //     masked like a path id.
 //
 // Anything else names no resource; pathParams gives the context. Only the
@@ -279,14 +315,20 @@ func envelopeResource(meta audit.RouteMeta, params []pathParam, rec *responseRec
 	for i := len(params) - 1; i >= 0; i-- {
 		if pathParamNamesResource(bareIDNoun(meta.Path, params[i].name), kind) {
 			id = audit.MaskSecretShaped(params[i].value)
+			// A name parameter ({projName}, {agentName}) is the object's name
+			// too, as its create's and semantic records name it.
+			if strings.HasSuffix(params[i].name, "Name") {
+				name = id
+			}
 			break
 		}
 	}
 	if verb == "create" && rec.Status() >= http.StatusOK && rec.Status() < http.StatusMultipleChoices {
-		rid, rname := responseIdentity(rec.body())
+		created := responseIdentity(rec.body())
+		rid, rname := created.id, created.name
 		switch {
 		case id != "":
-			if id == rid && rname != "" && rname != rid {
+			if id == rid && rname != "" && rname != rid && name == "" {
 				name = rname
 			}
 		case rid != "":
@@ -296,8 +338,9 @@ func envelopeResource(meta audit.RouteMeta, params []pathParam, rec *responseRec
 				name = rname
 			}
 		case rname != "":
-			// An object keyed by its name (a project, an agent) returns no id.
+			// An object keyed by its name returns no id: the name is both.
 			id = audit.MaskSecretShaped(rname)
+			name = id
 		}
 	}
 	if id == "" {
@@ -370,16 +413,42 @@ func pathParamNamesResource(param, resourceType string) bool {
 	return head == base || head == pathParamAliases[base]
 }
 
-// responseIdentity reads the identifier and name of a JSON object response:
-// uuid, else id; name, else handle, else the id when the uuid was the identifier
-// (an object that answers with both, and whose id is the handle people know).
-func responseIdentity(body []byte) (id, name string) {
+// createdObject is what a create's response says it created.
+type createdObject struct {
+	id, name string
+	// project and agent are the project and agent a document lives in, from
+	// its annotations.
+	project, agent string
+}
+
+// responseIdentity reads the identifier and name of a JSON object response.
+// A document (apiVersion, kind, metadata) is identified by its metadata: uid
+// and name, and its annotations name the project and agent it lives in. Any
+// other object by its own fields: uuid, else id; name, else handle, else the
+// id when the uuid was the identifier (an object that answers with both, and
+// whose id is the handle people know).
+func responseIdentity(body []byte) createdObject {
 	if len(body) == 0 {
-		return "", ""
+		return createdObject{}
 	}
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(body, &obj) != nil {
-		return "", ""
+		return createdObject{}
+	}
+	if raw, ok := obj["metadata"]; ok {
+		var meta struct {
+			UID         string            `json:"uid"`
+			Name        string            `json:"name"`
+			Annotations map[string]string `json:"annotations"`
+		}
+		if json.Unmarshal(raw, &meta) == nil && (meta.UID != "" || meta.Name != "") {
+			return createdObject{
+				id:      strings.TrimSpace(meta.UID),
+				name:    strings.TrimSpace(meta.Name),
+				project: strings.TrimSpace(meta.Annotations[modkit.AnnotationProjectID]),
+				agent:   strings.TrimSpace(meta.Annotations[modkit.AnnotationAgent]),
+			}
+		}
 	}
 	str := func(key string) string {
 		var s string
@@ -388,20 +457,21 @@ func responseIdentity(body []byte) (id, name string) {
 		}
 		return ""
 	}
+	var out createdObject
 	uuidVal, idVal := str("uuid"), str("id")
-	id = uuidVal
-	if id == "" {
-		id = idVal
+	out.id = uuidVal
+	if out.id == "" {
+		out.id = idVal
 	}
 	for _, k := range []string{"name", "handle"} {
-		if name = str(k); name != "" {
+		if out.name = str(k); out.name != "" {
 			break
 		}
 	}
-	if name == "" && uuidVal != "" && idVal != "" {
-		name = idVal
+	if out.name == "" && uuidVal != "" && idVal != "" {
+		out.name = idVal
 	}
-	return id, name
+	return out
 }
 
 // pathScope names the project and environment a route acts on from its path

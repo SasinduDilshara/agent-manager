@@ -72,7 +72,7 @@ func TestEnvelopeNamesACreatedObjectKeyedByItsName(t *testing.T) {
 
 	assert.Equal(t, "project", e.ResourceType)
 	assert.Equal(t, "aud-ops", e.ResourceID)
-	assert.Empty(t, e.ResourceName, "the name is already the id")
+	assert.Equal(t, "aud-ops", e.ResourceName, "an object keyed by its name is named by it too")
 }
 
 func TestEnvelopeNamesTheTargetFromItsPathParameter(t *testing.T) {
@@ -81,6 +81,7 @@ func TestEnvelopeNamesTheTargetFromItsPathParameter(t *testing.T) {
 
 	assert.Equal(t, "llm_provider", e.ResourceType)
 	assert.Equal(t, "aud-openai", e.ResourceID)
+	assert.Empty(t, e.ResourceName, "an id parameter is not a name")
 	assert.Equal(t, []string{"providerId=aud-openai"}, e.Details["pathParams"])
 }
 
@@ -188,6 +189,7 @@ func TestEnvelopeNamesTheAgentAndProjectItsRequestIsFor(t *testing.T) {
 	assert.Equal(t, "p1", e.ProjectName, "a core route's project comes from its query")
 	assert.Equal(t, "agent", e.ResourceType)
 	assert.Equal(t, "bot", e.ResourceID)
+	assert.Equal(t, "bot", e.ResourceName, "a name parameter is the object's name")
 }
 
 func TestSemanticRecordOfARequestNamesTheAgentOfItsPath(t *testing.T) {
@@ -244,12 +246,59 @@ func TestBareIDNoun(t *testing.T) {
 }
 
 func TestResponseIdentityPrefersUUIDAndFallsBackToHandle(t *testing.T) {
-	id, name := responseIdentity([]byte(`{"uuid":"u-1","id":"h-1"}`))
-	assert.Equal(t, "u-1", id)
-	assert.Equal(t, "h-1", name, "an id beside a uuid is the handle people know")
-	id, name = responseIdentity([]byte(`{"handle":"h-2"}`))
-	assert.Empty(t, id)
-	assert.Equal(t, "h-2", name)
+	got := responseIdentity([]byte(`{"uuid":"u-1","id":"h-1"}`))
+	assert.Equal(t, "u-1", got.id)
+	assert.Equal(t, "h-1", got.name, "an id beside a uuid is the handle people know")
+	got = responseIdentity([]byte(`{"handle":"h-2"}`))
+	assert.Empty(t, got.id)
+	assert.Equal(t, "h-2", got.name)
+}
+
+func TestResponseIdentityReadsADocumentsMetadata(t *testing.T) {
+	got := responseIdentity([]byte(`{"apiVersion":"v1","kind":"AgentModelConfig","metadata":{"name":"cfg-1",` +
+		`"uid":"0190a000-0000-7000-8000-00000000000c","annotations":{` +
+		`"ai-control-plane.choreolabs.com/project-id":"p1","ai-control-plane.choreolabs.com/agent":"a1"}},` +
+		`"spec":{"id":"not-the-id","name":"not-the-name"}}`))
+	assert.Equal(t, createdObject{id: "0190a000-0000-7000-8000-00000000000c", name: "cfg-1", project: "p1", agent: "a1"}, got)
+}
+
+// v2's creates answer with documents: the record names the created object by
+// its metadata and is found by the project and agent it was created in.
+func TestEnvelopeNamesACreatedDocumentAndScopesIt(t *testing.T) {
+	const projUID = "0190a000-0000-7000-8000-0000000000a1"
+	e := serveRouted(t, "POST /projects", rbac.ProjectCreate, http.MethodPost, "/projects", `{}`,
+		writeJSON(http.StatusAccepted, `{"apiVersion":"v1","kind":"Project","metadata":{"name":"aud-ops","uid":"`+projUID+`"},"spec":{}}`))
+	assert.Equal(t, "project", e.ResourceType)
+	assert.Equal(t, projUID, e.ResourceID)
+	assert.Equal(t, "aud-ops", e.ResourceName)
+	assert.Equal(t, "aud-ops", e.ProjectName, "a project's create is in that project")
+
+	// An agent document without a uid is named by its name.
+	e = serveRouted(t, "POST /agents", rbac.AgentCreate, http.MethodPost, "/agents", `{}`,
+		writeJSON(http.StatusAccepted, `{"kind":"Agent","metadata":{"name":"bot2",`+
+			`"annotations":{"ai-control-plane.choreolabs.com/project-id":"aud-ops"}}}`))
+	assert.Equal(t, "bot2", e.ResourceID)
+	assert.Equal(t, "bot2", e.ResourceName)
+	assert.Equal(t, "bot2", e.AgentName)
+
+	const agentUID = "0190a000-0000-7000-8000-0000000000b2"
+	e = serveRouted(t, "POST /agents", rbac.AgentCreate, http.MethodPost, "/agents", `{}`,
+		writeJSON(http.StatusAccepted, `{"kind":"Agent","metadata":{"name":"bot","uid":"`+agentUID+`",`+
+			`"annotations":{"ai-control-plane.choreolabs.com/project-id":"aud-ops"}}}`))
+	assert.Equal(t, "agent", e.ResourceType)
+	assert.Equal(t, agentUID, e.ResourceID)
+	assert.Equal(t, "bot", e.ResourceName)
+	assert.Equal(t, "aud-ops", e.ProjectName)
+	assert.Equal(t, "bot", e.AgentName, "an agent's create is about that agent")
+
+	// A failed create names nothing it did not create, and a path's project wins.
+	e = serveRouted(t, "POST /projects", rbac.ProjectCreate, http.MethodPost, "/projects", `{}`,
+		writeJSON(http.StatusConflict, `{"metadata":{"name":"aud-ops"}}`))
+	assert.Empty(t, e.ResourceName)
+	assert.Empty(t, e.ProjectName)
+	e = serveRouted(t, "POST /projects/{projName}/agents", rbac.AgentCreate, http.MethodPost, "/projects/p1/agents", `{}`,
+		writeJSON(http.StatusCreated, `{"metadata":{"name":"bot","annotations":{"ai-control-plane.choreolabs.com/project-id":"other"}}}`))
+	assert.Equal(t, "p1", e.ProjectName)
 }
 
 // A polled route's failure is recorded even after a success in the same window.

@@ -390,3 +390,59 @@ func TestRelayKeepsNoQueryOrPropertiesInTheLine(t *testing.T) {
 	}
 	assert.Contains(t, raw, `"path":"/bot-llm/chat/completions"`)
 }
+
+// A key minted after the index was built is attributed on its first call:
+// the unknown key rebuilds the index, though no more than once per
+// indexMinAge, so a key the organization never had cannot make every batch
+// rebuild it.
+func TestAKeyMadeSinceTheIndexWasBuiltIsAttributed(t *testing.T) {
+	keys := []gwrepo.TrafficAPIKey{{Name: "bot-key", KeyHash: sha256Hex("k-bot"), ArtifactID: "art-llm"}}
+	builds := 0
+	repo := &gwrepomocks.TrafficAttributionRepositoryMock{
+		ListArtifactsFunc: func(context.Context, string) ([]gwrepo.TrafficArtifact, error) {
+			builds++
+			return []gwrepo.TrafficArtifact{{ID: "art-llm", Kind: "LlmProxy", Handle: "bot-llm", Name: "bot-llm", AgentID: ptrStr("ag-bot")}}, nil
+		},
+		ListArtifactAgentsFunc: func(context.Context, string) ([]gwrepo.TrafficArtifactAgent, error) { return nil, nil },
+		ListAPIKeysFunc: func(context.Context, string) ([]gwrepo.TrafficAPIKey, error) {
+			return append([]gwrepo.TrafficAPIKey(nil), keys...), nil
+		},
+	}
+	core := fakeCore{agents: []modkit.Agent{{ID: "ag-bot", Name: "bot", ProjectName: "p1"}}, envs: []modkit.Environment{{ID: "env-1", Name: "default"}}}
+	src := NewIndexSource(repo, core, fakeIdentities{}, fpKey)
+	clock := testNow
+	src.now = func() time.Time { return clock }
+	rec := &fakeRecorder{}
+	r := NewRelay(src, func(context.Context, string, string) ([]string, error) { return []string{"default"}, nil })
+	r.now = func() time.Time { return testNow }
+	r.UseRecorder(func() (audittrafficv1.Recorder, bool) { return rec, true })
+	call := func(key string) audittrafficv1.Record {
+		rec.records = nil
+		_, err := r.Ingest(context.Background(), gw(), strings.NewReader(line(t, map[string]any{
+			"status": 200,
+			"api":    map[string]any{"id": "art-llm", "name": "bot-llm", "kind": "LlmProxy"},
+			"auth":   map[string]any{"authenticated": true, "type": "apikey", "tokenId": Fingerprint([]byte(fpKey), sha256Hex(key))},
+		})))
+		require.NoError(t, err)
+		require.Len(t, rec.records, 1)
+		return rec.records[0]
+	}
+
+	assert.Equal(t, "API key bot-key of agent p1/bot", call("k-bot").Actor.Display)
+	require.Equal(t, 1, builds)
+
+	keys = append(keys, gwrepo.TrafficAPIKey{Name: "new-key", KeyHash: sha256Hex("k-new"), ArtifactID: "art-llm"})
+	assert.Equal(t, "API key", call("k-new").Actor.Display, "within indexMinAge of the build, the index is kept")
+	assert.Equal(t, 1, builds)
+
+	clock = clock.Add(indexMinAge)
+	got := call("k-new")
+	assert.Equal(t, "API key new-key of agent p1/bot", got.Actor.Display)
+	require.NotNil(t, got.Agent)
+	assert.Equal(t, "bot", got.Agent.Name)
+	assert.Equal(t, 2, builds)
+
+	clock = clock.Add(time.Second)
+	call("k-never")
+	assert.Equal(t, 2, builds, "a key that stays unknown rebuilds no more than once per indexMinAge")
+}

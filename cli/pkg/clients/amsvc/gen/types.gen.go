@@ -5817,7 +5817,7 @@ type ListAuditEventsParams struct {
 	// Actor Case-insensitive substring of the actor's id, display name or client id. At most 31 days unless `agent` or `project` is set.
 	Actor *string `form:"actor,omitempty" json:"actor,omitempty"`
 
-	// Search Case-insensitive free text over action, resource name, API name, MCP tool name and method, model and requested model, denying policy and A2A operation. At most 31 days unless `agent` or `project` is set.
+	// Search Case-insensitive free text over action, resource name and id, API name, MCP tool name and method, model and requested model, denying policy and A2A operation. At most 31 days unless `agent` or `project` is set.
 	Search *string `form:"search,omitempty" json:"search,omitempty"`
 
 	// Limit Maximum number of events to return.

@@ -186,7 +186,7 @@ func pruneOlder(ctx context.Context, db *gorm.DB, table string, cutoff time.Time
 // Columns each table's actor and search filters read.
 var (
 	auditEventActorColumns    = []string{"actor_id", "actor_display"}
-	auditEventSearchColumns   = []string{"action", "resource_name"}
+	auditEventSearchColumns   = []string{"action", "resource_name", "resource_id"}
 	trafficEventActorColumns  = []string{"actor_id", "actor_display", "client_id"}
 	trafficEventSearchColumns = []string{
 		"action", "api_name", "mcp_tool", "mcp_method", "model", "request_model", "denied_policy", "a2a_operation",

@@ -314,6 +314,15 @@ func (d *eventDispatcher) handleDelivery(ctx context.Context, msg events.Message
 		_ = msg.Ack()
 		return
 	}
+	// The row keeps its project and agent by id, so one that is gone reads
+	// back unnamed: an agent.deleted event's agent always is. The event still
+	// names them, and so must the delivery's audit record.
+	if delivery.ProjectName == "" {
+		delivery.ProjectName = e.Project
+	}
+	if delivery.AgentName == "" && delivery.ProjectName == e.Project {
+		delivery.AgentName = e.Agent
+	}
 	dest, err := d.repo.GetDestination(ctx, delivery.OUID, destinationID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {

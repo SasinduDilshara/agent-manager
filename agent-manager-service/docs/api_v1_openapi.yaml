@@ -2565,7 +2565,7 @@ paths:
             maxLength: 256
         - name: search
           in: query
-          description: Case-insensitive free text over action, resource name, API name, MCP tool name and method, model and requested model, denying policy and A2A operation. At most 31 days unless `agent` or `project` is set.
+          description: Case-insensitive free text over action, resource name and id, API name, MCP tool name and method, model and requested model, denying policy and A2A operation. At most 31 days unless `agent` or `project` is set.
           schema:
             type: string
             maxLength: 256

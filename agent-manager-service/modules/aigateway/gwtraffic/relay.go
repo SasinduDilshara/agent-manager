@@ -125,6 +125,17 @@ func (r *Relay) Ingest(ctx context.Context, gw Gateway, body io.Reader) (Result,
 	if err != nil {
 		return Result{}, fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
+	// A key the index does not know is most often one made since it was
+	// built: rebuild it once, so the call is attributed now and not only
+	// after the index expires.
+	for _, pl := range lines {
+		if idx.unknownKey(pl.line) {
+			if fresh, err := r.index.Fresh(ctx, gw.OrgID); err == nil {
+				idx = fresh
+			}
+			break
+		}
+	}
 	records := make([]audittrafficv1.Record, 0, len(lines))
 	for _, pl := range lines {
 		records = append(records, record(pl.line, pl.at, gw, idx, pl.raw))

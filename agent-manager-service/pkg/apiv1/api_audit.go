@@ -88,7 +88,7 @@ func (r ApiListAuditEventsRequest) Actor(actor string) ApiListAuditEventsRequest
 	return r
 }
 
-// Case-insensitive free text over action, resource name, API name, MCP tool name and method, model and requested model, denying policy and A2A operation. At most 31 days unless &#x60;agent&#x60; or &#x60;project&#x60; is set.
+// Case-insensitive free text over action, resource name and id, API name, MCP tool name and method, model and requested model, denying policy and A2A operation. At most 31 days unless &#x60;agent&#x60; or &#x60;project&#x60; is set.
 func (r ApiListAuditEventsRequest) Search(search string) ApiListAuditEventsRequest {
 	r.search = &search
 	return r
