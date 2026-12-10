@@ -25,6 +25,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/audittrafficv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 )
 
@@ -68,4 +69,10 @@ func TestCoreCapabilities(t *testing.T) {
 	assert.Panics(t, func() {
 		h.Attach(modhost.Deps{Capabilities: map[string]any{"made.up/v1": impl}})
 	}, "only declared core capabilities can be attached")
+}
+
+// The audit trail's store of gateway traffic records is the core's: a module hands it records, and none may
+// provide it in the core's place.
+func TestAuditTrafficIsACoreCapability(t *testing.T) {
+	assert.Contains(t, modhost.CoreCapabilities, audittrafficv1.ID.ID())
 }

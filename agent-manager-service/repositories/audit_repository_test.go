@@ -331,3 +331,23 @@ func TestAuditRepositoryPrune(t *testing.T) {
 	require.NoError(t, database.Model(&models.AuditEventRow{}).Where("org_id = ?", org).Count(&left).Error)
 	assert.Equal(t, int64(1), left)
 }
+
+// A value longer than its column is cut to it, so one long value never fails a batch (PostgreSQL refuses it).
+func TestAuditRepositoryFitsTrafficValuesToColumns(t *testing.T) {
+	ctx := context.Background()
+	database := db.GetDB()
+	org := dbtest.Org(t, database)
+	long := strings.Repeat("m", 600)
+	row := trafficRow(org, time.Now().UTC().Truncate(time.Microsecond), "LLM", "llm:chat", "success",
+		func(r *models.AuditTrafficEventRow) {
+			r.Model, r.AgentName, r.UserAgent, r.MCPMethod = &long, &long, &long, &long
+		})
+	require.NoError(t, NewAuditRepository(database).InsertTrafficEvents(ctx, []models.AuditTrafficEventRow{row}))
+	var got models.AuditTrafficEventRow
+	require.NoError(t, database.Where("id = ?", row.ID).Take(&got).Error)
+	assert.Len(t, *got.Model, 255)
+	assert.Len(t, *got.AgentName, 63)
+	assert.Len(t, *got.UserAgent, 512)
+	assert.Len(t, *got.MCPMethod, 128)
+	assert.Len(t, long, 600, "the caller's row is not changed")
+}

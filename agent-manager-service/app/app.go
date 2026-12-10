@@ -42,6 +42,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/audittrafficv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/server"
@@ -379,7 +380,10 @@ func StartModules(ctx context.Context, host *modhost.Host, on []string, database
 		Core:          repositories.NewCoreReadAPI(database, deps.SecretStore, deps.AuditRecorder),
 		Secrets:       repositories.NewModuleSecretStore(database, deps.SecretStore),
 		InternalURL:   config.GetConfig().InternalServerPublicURL,
-		Capabilities:  map[string]any{identityv1.ID.ID(): identityDirectory(deps)},
+		Capabilities: map[string]any{
+			identityv1.ID.ID():     identityDirectory(deps),
+			audittrafficv1.ID.ID(): auditTrafficRecorder(deps),
+		},
 	}
 	if signer, ok := deps.AgentTokenManagerService.(services.WorkloadTokenSigner); ok {
 		attach.Tokens = signer
@@ -523,4 +527,14 @@ func identityDirectory(deps *wiring.AppParams) identityv1.Directory {
 		return services.NoIdentityDirectory()
 	}
 	return services.NewIdentityDirectory(deps.EnvThunderResolver, deps.AgentThunderClientRepository)
+}
+
+// auditTrafficRecorder is the audit.traffic/v1 modules get: the store of
+// gateway traffic records, or with AUDIT_ENABLED=false one that keeps
+// nothing, as the control-plane recorder then does.
+func auditTrafficRecorder(deps *wiring.AppParams) audittrafficv1.Recorder {
+	if !config.GetConfig().Audit.Enabled {
+		return services.NoAuditTrafficRecorder()
+	}
+	return services.NewAuditTrafficRecorder(deps.AuditRepository)
 }

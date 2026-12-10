@@ -107,10 +107,52 @@ func (r *auditRepository) InsertTrafficEvents(ctx context.Context, rows []models
 	if len(rows) == 0 {
 		return nil
 	}
-	if err := r.db.WithContext(ctx).CreateInBatches(rows, auditInsertBatch).Error; err != nil {
+	fitted := make([]models.AuditTrafficEventRow, len(rows))
+	for i := range rows {
+		fitted[i] = fitTrafficRow(rows[i])
+	}
+	if err := r.db.WithContext(ctx).CreateInBatches(fitted, auditInsertBatch).Error; err != nil {
 		return fmt.Errorf("storing %d gateway traffic records: %w", len(rows), err)
 	}
 	return nil
+}
+
+// fitTrafficRow cuts each text of a row to its column in
+// audit_traffic_events (db_migrations/schema/001_baseline.yaml): PostgreSQL
+// refuses a longer value, which would fail the whole batch.
+func fitTrafficRow(r models.AuditTrafficEventRow) models.AuditTrafficEventRow {
+	fit := func(p **string, n int) {
+		if *p != nil {
+			v := fitText(**p, n)
+			*p = &v
+		}
+	}
+	r.Category = fitText(r.Category, 16)
+	r.Action = fitText(r.Action, auditColAction)
+	r.Outcome = fitText(r.Outcome, auditColOutcome)
+	r.ActorType = fitText(r.ActorType, auditColActorType)
+	fit(&r.GatewayEventID, 64)
+	fit(&r.EnvironmentName, auditColName63)
+	fit(&r.ActorID, auditColText255)
+	fit(&r.ActorDisplay, auditColText255)
+	fit(&r.AuthMethod, auditColAuthMethod)
+	fit(&r.ClientID, auditColText255)
+	fit(&r.TokenID, auditColText255)
+	fit(&r.AgentName, auditColName63)
+	fit(&r.ProjectName, auditColName63)
+	fit(&r.APIKind, 32)
+	fit(&r.APIID, auditColText255)
+	fit(&r.APIName, auditColText255)
+	fit(&r.Model, auditColText255)
+	fit(&r.RequestModel, auditColText255)
+	fit(&r.MCPMethod, 128)
+	fit(&r.MCPTool, auditColText255)
+	fit(&r.DeniedPolicy, 128)
+	fit(&r.A2AOperation, 64)
+	fit(&r.CorrelationID, auditColCorrelation)
+	fit(&r.SourceIP, auditColSourceIP)
+	fit(&r.UserAgent, auditColUserAgent)
+	return r
 }
 
 func (r *auditRepository) PruneAuditEvents(ctx context.Context, cutoff time.Time, limit int) (int64, error) {
