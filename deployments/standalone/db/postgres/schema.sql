@@ -309,6 +309,7 @@ CREATE TABLE audit_events (
     resource_name VARCHAR(255),
     project_name VARCHAR(63),
     environment_name VARCHAR(63),
+    agent_name VARCHAR(63),
     status_code INTEGER,
     error_code VARCHAR(64),
     error_message TEXT,
@@ -322,6 +323,51 @@ CREATE INDEX idx_audit_events_org_id_occurred_at_id ON audit_events (org_id, occ
 CREATE INDEX idx_audit_events_org_id_actor_id_occurred_at ON audit_events (org_id, actor_id, occurred_at);
 CREATE INDEX idx_audit_events_org_id_resource_type_resource_id_occurred_at ON audit_events (org_id, resource_type, resource_id, occurred_at);
 CREATE INDEX idx_audit_events_org_id_action_occurred_at ON audit_events (org_id, action, occurred_at);
+CREATE INDEX idx_audit_events_org_id_agent_name_occurred_at ON audit_events (org_id, agent_name, occurred_at);
+CREATE TABLE audit_traffic_events (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    occurred_at TIMESTAMPTZ NOT NULL,
+    gateway_id UUID NOT NULL,
+    gateway_event_id VARCHAR(64),
+    gateway_seq BIGINT,
+    environment_name VARCHAR(63),
+    category VARCHAR(16) NOT NULL,
+    action VARCHAR(128) NOT NULL,
+    outcome VARCHAR(16) NOT NULL,
+    status_code INTEGER,
+    actor_type VARCHAR(16) NOT NULL,
+    actor_id VARCHAR(255),
+    actor_display VARCHAR(255),
+    auth_method VARCHAR(32),
+    client_id VARCHAR(255),
+    token_id VARCHAR(255),
+    agent_id UUID,
+    agent_name VARCHAR(63),
+    project_name VARCHAR(63),
+    api_kind VARCHAR(32),
+    api_id VARCHAR(255),
+    api_name VARCHAR(255),
+    model VARCHAR(255),
+    request_model VARCHAR(255),
+    mcp_method VARCHAR(128),
+    mcp_tool VARCHAR(255),
+    denied_policy VARCHAR(128),
+    a2a_operation VARCHAR(64),
+    correlation_id VARCHAR(64),
+    source_ip VARCHAR(45),
+    user_agent VARCHAR(512),
+    duration_ms INTEGER,
+    details JSONB,
+    raw JSONB,
+    CONSTRAINT pk_audit_traffic_events PRIMARY KEY (id),
+    CONSTRAINT ck_audit_traffic_events_1 CHECK (outcome IN ('success', 'failure', 'deny')),
+    CONSTRAINT ck_audit_traffic_events_2 CHECK (category IN ('LLM', 'MCP', 'A2A', 'OTHER'))
+);
+CREATE INDEX idx_audit_traffic_events_org_id_occurred_at_id ON audit_traffic_events (org_id, occurred_at, id);
+CREATE INDEX idx_audit_traffic_events_org_id_agent_name_occurred_at ON audit_traffic_events (org_id, agent_name, occurred_at);
+CREATE INDEX idx_audit_traffic_events_org_id_project_name_occurred_at ON audit_traffic_events (org_id, project_name, occurred_at);
+CREATE INDEX idx_audit_traffic_events_org_id_category_occurred_at ON audit_traffic_events (org_id, category, occurred_at);
 CREATE TABLE usage_events (
     id UUID NOT NULL,
     org_id UUID,
@@ -979,7 +1025,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     applied_at TIMESTAMP NOT NULL,
     PRIMARY KEY (component, version)
 );
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', 'b78508db68a441eeeb278497fce5df6211516d8aa852256f805f0024ade6177b', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '29fad6f7eb1759f44cd2163331103a25111c452a9aa0647d4e986497eb2e8488', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '22235500434a9187e993b578d9213ba06e5322ba3b56c06aba376bb38e20b05b', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', 'c8efe4448c8fbacbf0d3104fb39114d768b4a3fb38f5779d956ece8535eef9b1', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);

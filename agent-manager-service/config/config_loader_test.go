@@ -431,7 +431,10 @@ func TestValidatePostgresTLSConfig(t *testing.T) {
 }
 
 func TestValidateAuditConfig(t *testing.T) {
-	valid := AuditConfig{Enabled: true, BufferSize: 4096, BatchSize: 200, FlushIntervalMs: 1000}
+	valid := AuditConfig{
+		Enabled: true, BufferSize: 4096, BatchSize: 200, FlushIntervalMs: 1000,
+		RetentionDays: 186, TrafficRetentionDays: 186, QueryRateLimitPerMinute: 60, QueryTimeoutSeconds: 10,
+	}
 
 	tests := []struct {
 		name        string
@@ -463,6 +466,29 @@ func TestValidateAuditConfig(t *testing.T) {
 			mutate:      func(c *AuditConfig) { c.BatchSize = 8192 },
 			wantErrors:  1,
 			errContains: "must not exceed",
+		},
+		{
+			name:       "zero retention keeps records for good",
+			mutate:     func(c *AuditConfig) { c.RetentionDays = 0; c.TrafficRetentionDays = 0 },
+			wantErrors: 0,
+		},
+		{
+			name:        "negative retention is rejected",
+			mutate:      func(c *AuditConfig) { c.TrafficRetentionDays = -1 },
+			wantErrors:  1,
+			errContains: "AUDIT_TRAFFIC_RETENTION_DAYS",
+		},
+		{
+			name:        "zero query timeout is rejected",
+			mutate:      func(c *AuditConfig) { c.QueryTimeoutSeconds = 0 },
+			wantErrors:  1,
+			errContains: "AUDIT_QUERY_TIMEOUT_SECONDS",
+		},
+		{
+			name:        "zero query rate limit is rejected",
+			mutate:      func(c *AuditConfig) { c.QueryRateLimitPerMinute = 0 },
+			wantErrors:  1,
+			errContains: "AUDIT_QUERY_RATE_LIMIT_PER_MINUTE",
 		},
 		{
 			name:       "each malformed value is reported separately",

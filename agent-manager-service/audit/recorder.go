@@ -237,7 +237,7 @@ func (r *bufferedRecorder) noteDrop(e Event) {
 // through here, so no sink can receive an unredacted event.
 func prepare(e *Event) {
 	if e.EventID == uuid.Nil {
-		e.EventID = uuid.New()
+		e.EventID = uuid.Must(uuid.NewV7())
 	}
 	if e.OccurredAt.IsZero() {
 		e.OccurredAt = time.Now().UTC()

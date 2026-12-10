@@ -154,6 +154,10 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `AUDIT_BUFFER_SIZE` | `audit.buffer_size` | `4096` | Audit events buffered before writes block. |
 | `AUDIT_BATCH_SIZE` | `audit.batch_size` | `200` | Audit events written per batch. |
 | `AUDIT_FLUSH_INTERVAL_MS` | `audit.flush_interval_ms` | `1000` | How often buffered audit events are written. |
+| `AUDIT_RETENTION_DAYS` | `audit.retention_days` | `186` | How long control-plane audit records are kept, in days; 0 keeps them for good. |
+| `AUDIT_TRAFFIC_RETENTION_DAYS` | `audit.traffic_retention_days` | `186` | How long gateway traffic audit records are kept, in days; 0 keeps them for good. |
+| `AUDIT_QUERY_RATE_LIMIT_PER_MINUTE` | `audit.query_rate_limit_per_minute` | `60` | Audit searches one organization may run a minute. |
+| `AUDIT_QUERY_TIMEOUT_SECONDS` | `audit.query_timeout_seconds` | `10` | How long one audit search may run. |
 
 ## Console
 

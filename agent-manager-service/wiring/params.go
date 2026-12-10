@@ -66,6 +66,8 @@ type AppParams struct {
 	MCPServerController    controllers.MCPServerController
 	AgentThunderReconciler services.AgentThunderReconcilerService
 	SecretJobWorker        services.SecretJobWorker
+	// AuditRetentionWorker deletes audit records past their retention.
+	AuditRetentionWorker services.AuditRetentionWorker
 
 	// Services
 	InfraResourceManager     services.InfraResourceManager
@@ -84,6 +86,9 @@ type AppParams struct {
 	// Events
 	EventBus       events.Bus
 	EventPublisher events.Publisher
+
+	// AuditRepository stores and reads the audit trail.
+	AuditRepository repositories.AuditRepository
 
 	// PlatformRepository stores organizations, projects, environments and agents.
 	PlatformRepository repositories.PlatformRepository

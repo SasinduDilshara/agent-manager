@@ -355,6 +355,8 @@ tables:
       - {name: resource_name, type: text, size: 255, nullable: true}
       - {name: project_name, type: text, size: 63, nullable: true}
       - {name: environment_name, type: text, size: 63, nullable: true}
+      # The agent the record is about, by name: an agent's own record, or one of its keys, configs or deliveries.
+      - {name: agent_name, type: text, size: 63, nullable: true}
       - {name: status_code, type: int, nullable: true}
       - {name: error_code, type: text, size: 64, nullable: true}
       - {name: error_message, type: longtext, nullable: true}
@@ -369,6 +371,60 @@ tables:
       - [org_id, actor_id, occurred_at]
       - [org_id, resource_type, resource_id, occurred_at]
       - [org_id, action, occurred_at]
+      - [org_id, agent_name, occurred_at]
+
+  # One row per request a gateway served (an agent's LLM, MCP or A2A call), relayed by the gateway and attributed by
+  # the AI Gateway module; written by the core through audit.traffic/v1. Kept apart from audit_events, which holds the
+  # control-plane trail, because there are far more of them and they have their own retention.
+  - name: audit_traffic_events
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: occurred_at, type: time}
+      - {name: gateway_id, type: id}
+      # The gateway's own id of the line and its per-process sequence number (a gap means a lost line).
+      - {name: gateway_event_id, type: text, size: 64, nullable: true}
+      - {name: gateway_seq, type: bigint, nullable: true}
+      - {name: environment_name, type: text, size: 63, nullable: true}
+      - {name: category, type: text, size: 16}
+      - {name: action, type: text, size: 128}
+      - {name: outcome, type: text, size: 16}
+      - {name: status_code, type: int, nullable: true}
+      - {name: actor_type, type: text, size: 16}
+      - {name: actor_id, type: text, size: 255, nullable: true}
+      - {name: actor_display, type: text, size: 255, nullable: true}
+      - {name: auth_method, type: text, size: 32, nullable: true}
+      - {name: client_id, type: text, size: 255, nullable: true}
+      - {name: token_id, type: text, size: 255, nullable: true}
+      - {name: agent_id, type: id, nullable: true}
+      - {name: agent_name, type: text, size: 63, nullable: true}
+      - {name: project_name, type: text, size: 63, nullable: true}
+      - {name: api_kind, type: text, size: 32, nullable: true}
+      - {name: api_id, type: text, size: 255, nullable: true}
+      - {name: api_name, type: text, size: 255, nullable: true}
+      - {name: model, type: text, size: 255, nullable: true}
+      - {name: request_model, type: text, size: 255, nullable: true}
+      - {name: mcp_method, type: text, size: 128, nullable: true}
+      - {name: mcp_tool, type: text, size: 255, nullable: true}
+      - {name: denied_policy, type: text, size: 128, nullable: true}
+      - {name: a2a_operation, type: text, size: 64, nullable: true}
+      - {name: correlation_id, type: text, size: 64, nullable: true}
+      - {name: source_ip, type: text, size: 45, nullable: true}
+      - {name: user_agent, type: text, size: 512, nullable: true}
+      - {name: duration_ms, type: int, nullable: true}
+      # What the API shows that no filter reads: delegation, decision, LLM, MCP, A2A, guardrail and error blocks.
+      - {name: details, type: json, nullable: true}
+      # The gateway's line as relayed, decoded into its known schema and encoded again (no headers or bodies).
+      - {name: raw, type: json, nullable: true}
+    primary_key: [id]
+    checks:
+      - "outcome IN ('success', 'failure', 'deny')"
+      - "category IN ('LLM', 'MCP', 'A2A', 'OTHER')"
+    indexes:
+      - [org_id, occurred_at, id]
+      - [org_id, agent_name, occurred_at]
+      - [org_id, project_name, occurred_at]
+      - [org_id, category, occurred_at]
 
   - name: usage_events
     columns:

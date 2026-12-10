@@ -107,7 +107,7 @@ func Begin(ctx context.Context, action Action, opts ...Option) (*Attempt, error)
 	scopeFrom(ctx).markSemantic()
 
 	if e.EventID == uuid.Nil {
-		e.EventID = uuid.New()
+		e.EventID = uuid.Must(uuid.NewV7())
 	}
 	if err := FromContext(ctx).RecordSync(ctx, e); err != nil {
 		return nil, fmt.Errorf("audit: refusing %s because the intent record could not be written: %w",
@@ -241,6 +241,13 @@ func OrgHandle(handle string) Option {
 // Project records the project scope.
 func Project(name string) Option {
 	return func(e *Event) { e.ProjectName = name }
+}
+
+// Agent records the agent the operation concerns, by name. A route whose path
+// names an agent sets it already; an emit site acting on an agent that is not
+// in its route's path names it here.
+func Agent(name string) Option {
+	return func(e *Event) { e.AgentName = name }
 }
 
 // Environment records the environment scope. For deployment events this is the

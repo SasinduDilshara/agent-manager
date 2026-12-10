@@ -333,6 +333,11 @@ func loadSettings(strict bool) {
 		BufferSize:      int(r.readOptionalInt64("AUDIT_BUFFER_SIZE", 4096)),
 		BatchSize:       int(r.readOptionalInt64("AUDIT_BATCH_SIZE", 200)),
 		FlushIntervalMs: int(r.readOptionalInt64("AUDIT_FLUSH_INTERVAL_MS", 1000)),
+		// Six months: what a review of the last half year needs.
+		RetentionDays:           int(r.readOptionalInt64("AUDIT_RETENTION_DAYS", 186)),
+		TrafficRetentionDays:    int(r.readOptionalInt64("AUDIT_TRAFFIC_RETENTION_DAYS", 186)),
+		QueryRateLimitPerMinute: int(r.readOptionalInt64("AUDIT_QUERY_RATE_LIMIT_PER_MINUTE", 60)),
+		QueryTimeoutSeconds:     int(r.readOptionalInt64("AUDIT_QUERY_TIMEOUT_SECONDS", 10)),
 	}
 	r.errors = append(r.errors, validateAuditConfig(config.Audit)...)
 
@@ -706,6 +711,29 @@ func validateAuditConfig(cfg AuditConfig) []error {
 		{"AUDIT_BUFFER_SIZE", cfg.BufferSize},
 		{"AUDIT_BATCH_SIZE", cfg.BatchSize},
 		{"AUDIT_FLUSH_INTERVAL_MS", cfg.FlushIntervalMs},
+	} {
+		if field.value <= 0 {
+			errs = append(errs, fmt.Errorf("%s must be a positive integer, got %d", field.name, field.value))
+		}
+	}
+
+	for _, field := range []struct {
+		name  string
+		value int
+	}{
+		{"AUDIT_RETENTION_DAYS", cfg.RetentionDays},
+		{"AUDIT_TRAFFIC_RETENTION_DAYS", cfg.TrafficRetentionDays},
+	} {
+		if field.value < 0 {
+			errs = append(errs, fmt.Errorf("%s must be 0 (keep for good) or a positive number of days, got %d", field.name, field.value))
+		}
+	}
+	for _, field := range []struct {
+		name  string
+		value int
+	}{
+		{"AUDIT_QUERY_RATE_LIMIT_PER_MINUTE", cfg.QueryRateLimitPerMinute},
+		{"AUDIT_QUERY_TIMEOUT_SECONDS", cfg.QueryTimeoutSeconds},
 	} {
 		if field.value <= 0 {
 			errs = append(errs, fmt.Errorf("%s must be a positive integer, got %d", field.name, field.value))

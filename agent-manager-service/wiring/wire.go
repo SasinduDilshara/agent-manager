@@ -79,6 +79,7 @@ var serviceProviderSet = wire.NewSet(
 	// reconciler that consumes it is wired here.
 	services.NewAgentThunderReconcilerService,
 	services.NewSecretJobWorker,
+	services.NewAuditRetentionWorker,
 	services.NewEnvironmentService,
 	ProvideEventBus,
 	ProvideEventPublisher,
@@ -132,16 +133,18 @@ func ProvideLogger() *slog.Logger {
 
 // ProvideAuditRecorder builds the audit recorder.
 //
-// Records go to stdout as structured JSON, where the platform's log pipeline
-// already collects them. That also gives the trail a copy this service cannot
-// rewrite, since there is no write path from here back into the log store.
-func ProvideAuditRecorder(cfg config.Config, logger *slog.Logger) audit.Recorder {
+// Records are stored in the database, where the audit API reads them, and go
+// to stdout as structured JSON as well. The stdout copy is one a log pipeline
+// can keep where this service cannot rewrite it, since there is no write path
+// from here back into a log store. A fail-closed record must reach both.
+func ProvideAuditRecorder(cfg config.Config, db *gorm.DB, logger *slog.Logger) audit.Recorder {
 	if !cfg.Audit.Enabled {
 		logger.Warn("audit logging is disabled; no record of privileged operations will be kept",
 			"setting", "AUDIT_ENABLED")
 		return audit.NewNoopRecorder()
 	}
-	return audit.NewRecorder(audit.NewStdoutSink(), logger, audit.Config{
+	sink := audit.NewMultiSink(audit.NewStdoutSink(), repositories.NewAuditEventSink(db))
+	return audit.NewRecorder(sink, logger, audit.Config{
 		BufferSize:    cfg.Audit.BufferSize,
 		BatchSize:     cfg.Audit.BatchSize,
 		FlushInterval: time.Duration(cfg.Audit.FlushIntervalMs) * time.Millisecond,
@@ -165,6 +168,7 @@ var loggerProviderSet = wire.NewSet(
 
 var repositoryProviderSet = wire.NewSet(
 	ProvideAgentThunderClientRepository,
+	repositories.NewAuditRepository,
 	repositories.NewEventRepository,
 	repositories.NewLLMProviderTemplateRepo,
 	repositories.NewLLMProviderRepo,

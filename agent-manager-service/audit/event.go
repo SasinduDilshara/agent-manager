@@ -152,6 +152,10 @@ type Event struct {
 	ResourceName string `json:"resourceName,omitempty"`
 	ProjectName  string `json:"projectName,omitempty"`
 	Environment  string `json:"environment,omitempty"`
+	// AgentName is the agent the record is about, by name: the agent a route
+	// names in its path, or one an emit site names with Agent. It is what an
+	// audit query filters records by agent on.
+	AgentName string `json:"agentName,omitempty"`
 
 	// Result.
 	Outcome      Outcome `json:"outcome"`

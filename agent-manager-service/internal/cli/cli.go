@@ -375,7 +375,7 @@ func credential(ctx context.Context, h *modhost.Host, module, workload string, a
 	if subject == "" {
 		subject = workload
 	}
-	recorder := wiring.ProvideAuditRecorder(*config.GetConfig(), slog.Default())
+	recorder := wiring.ProvideAuditRecorder(*config.GetConfig(), db.GetDB(), slog.Default())
 	defer func() { _ = recorder.Close(context.Background()) }()
 	ctx = audit.WithRecorder(ctx, recorder)
 	ctx, _ = audit.NewRequestScope(ctx)

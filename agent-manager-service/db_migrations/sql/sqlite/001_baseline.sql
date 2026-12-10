@@ -330,6 +330,7 @@ CREATE TABLE audit_events (
     resource_name TEXT,
     project_name TEXT,
     environment_name TEXT,
+    agent_name TEXT,
     status_code INTEGER,
     error_code TEXT,
     error_message TEXT,
@@ -344,6 +345,54 @@ CREATE INDEX idx_audit_events_org_id_occurred_at_id ON audit_events (org_id, occ
 CREATE INDEX idx_audit_events_org_id_actor_id_occurred_at ON audit_events (org_id, actor_id, occurred_at);
 CREATE INDEX idx_audit_events_org_id_resource_type_resource_id_occurred_at ON audit_events (org_id, resource_type, resource_id, occurred_at);
 CREATE INDEX idx_audit_events_org_id_action_occurred_at ON audit_events (org_id, action, occurred_at);
+CREATE INDEX idx_audit_events_org_id_agent_name_occurred_at ON audit_events (org_id, agent_name, occurred_at);
+
+CREATE TABLE audit_traffic_events (
+    id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    occurred_at TIMESTAMP NOT NULL,
+    gateway_id TEXT NOT NULL,
+    gateway_event_id TEXT,
+    gateway_seq INTEGER,
+    environment_name TEXT,
+    category TEXT NOT NULL,
+    action TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    status_code INTEGER,
+    actor_type TEXT NOT NULL,
+    actor_id TEXT,
+    actor_display TEXT,
+    auth_method TEXT,
+    client_id TEXT,
+    token_id TEXT,
+    agent_id TEXT,
+    agent_name TEXT,
+    project_name TEXT,
+    api_kind TEXT,
+    api_id TEXT,
+    api_name TEXT,
+    model TEXT,
+    request_model TEXT,
+    mcp_method TEXT,
+    mcp_tool TEXT,
+    denied_policy TEXT,
+    a2a_operation TEXT,
+    correlation_id TEXT,
+    source_ip TEXT,
+    user_agent TEXT,
+    duration_ms INTEGER,
+    details TEXT,
+    raw TEXT,
+    CONSTRAINT pk_audit_traffic_events PRIMARY KEY (id),
+    CONSTRAINT ck_audit_traffic_events_1 CHECK (details IS NULL OR json_valid(details)),
+    CONSTRAINT ck_audit_traffic_events_2 CHECK (raw IS NULL OR json_valid(raw)),
+    CONSTRAINT ck_audit_traffic_events_3 CHECK (outcome IN ('success', 'failure', 'deny')),
+    CONSTRAINT ck_audit_traffic_events_4 CHECK (category IN ('LLM', 'MCP', 'A2A', 'OTHER'))
+);
+CREATE INDEX idx_audit_traffic_events_org_id_occurred_at_id ON audit_traffic_events (org_id, occurred_at, id);
+CREATE INDEX idx_audit_traffic_events_org_id_agent_name_occurred_at ON audit_traffic_events (org_id, agent_name, occurred_at);
+CREATE INDEX idx_audit_traffic_events_org_id_project_name_occurred_at ON audit_traffic_events (org_id, project_name, occurred_at);
+CREATE INDEX idx_audit_traffic_events_org_id_category_occurred_at ON audit_traffic_events (org_id, category, occurred_at);
 
 CREATE TABLE usage_events (
     id TEXT NOT NULL,

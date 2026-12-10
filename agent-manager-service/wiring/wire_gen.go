@@ -9,9 +9,6 @@ package wiring
 import (
 	"context"
 	"fmt"
-	"log/slog"
-	"time"
-
 	"github.com/google/wire"
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/secretmanagersvc"
@@ -28,6 +25,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/services/eventdestinations/notify"
 	"github.com/wso2/agent-manager/agent-manager-service/services/eventdestinations/webhook"
 	"gorm.io/gorm"
+	"log/slog"
+	"time"
 )
 
 // Injectors from wire.go:
@@ -41,7 +40,7 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 	thunderConfig := ProvideThunderConfig(configConfig)
 	identityClient := ProvideIdentityClient(thunderConfig)
 	orgResolver := ProvideOrgResolver(identityClient)
-	recorder := ProvideAuditRecorder(configConfig, logger)
+	recorder := ProvideAuditRecorder(configConfig, db, logger)
 	ouHandleLookup := ProvideOUHandleLookup(identityClient)
 	platformRepository := repositories.NewPlatformRepo(db)
 	jwtSigningConfig := ProvideJWTSigningConfig(configConfig)
@@ -90,6 +89,8 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 	agentThunderReconcilerService := services.NewAgentThunderReconcilerService(agentThunderProvisioning, agentThunderClientRepository, logger)
 	secretJobRunner := repositories.NewSecretJobRunner(db, vaults, logger)
 	secretJobWorker := services.NewSecretJobWorker(secretJobRunner, logger)
+	auditRepository := repositories.NewAuditRepository(db)
+	auditRetentionWorker := services.NewAuditRetentionWorker(auditRepository, configConfig, logger)
 	bus, err := ProvideEventBus(configConfig, logger)
 	if err != nil {
 		return nil, err
@@ -125,6 +126,7 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 		MCPServerController:           mcpServerController,
 		AgentThunderReconciler:        agentThunderReconcilerService,
 		SecretJobWorker:               secretJobWorker,
+		AuditRetentionWorker:          auditRetentionWorker,
 		InfraResourceManager:          infraResourceManager,
 		AgentManagerService:           agentManagerService,
 		AgentTokenManagerService:      agentTokenManagerService,
@@ -135,6 +137,7 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 		FileAuthService:               service,
 		EventBus:                      bus,
 		EventPublisher:                publisher,
+		AuditRepository:               auditRepository,
 		PlatformRepository:            platformRepository,
 		Config:                        cfg,
 		EncryptionKey:                 v,
@@ -158,7 +161,7 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 	thunderConfig := ProvideThunderConfig(configConfig)
 	identityClient := ProvideIdentityClient(thunderConfig)
 	orgResolver := ProvideOrgResolver(identityClient)
-	recorder := ProvideAuditRecorder(configConfig, logger)
+	recorder := ProvideAuditRecorder(configConfig, db, logger)
 	ouHandleLookup := ProvideTestOUHandleLookup(testClients, identityClient)
 	platformRepository := ProvideTestPlatformRepository(testClients)
 	jwtSigningConfig := ProvideJWTSigningConfig(configConfig)
@@ -212,6 +215,8 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 	agentThunderReconcilerService := services.NewAgentThunderReconcilerService(agentThunderProvisioningService, agentThunderClientRepository, logger)
 	secretJobRunner := repositories.NewSecretJobRunner(db, vaults, logger)
 	secretJobWorker := services.NewSecretJobWorker(secretJobRunner, logger)
+	auditRepository := repositories.NewAuditRepository(db)
+	auditRetentionWorker := services.NewAuditRetentionWorker(auditRepository, configConfig, logger)
 	bus, err := ProvideEventBus(configConfig, logger)
 	if err != nil {
 		return nil, err
@@ -240,6 +245,7 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 		MCPServerController:           mcpServerController,
 		AgentThunderReconciler:        agentThunderReconcilerService,
 		SecretJobWorker:               secretJobWorker,
+		AuditRetentionWorker:          auditRetentionWorker,
 		InfraResourceManager:          infraResourceManager,
 		AgentManagerService:           agentManagerService,
 		AgentTokenManagerService:      agentTokenManagerService,
@@ -250,6 +256,7 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 		FileAuthService:               service,
 		EventBus:                      bus,
 		EventPublisher:                publisher,
+		AuditRepository:               auditRepository,
 		PlatformRepository:            platformRepository,
 		Config:                        cfg,
 		EncryptionKey:                 v,
@@ -281,7 +288,7 @@ var clientProviderSet = wire.NewSet(repositories.NewPlatformRepo, ProvideSecretM
 	ProvideOUHandleLookup, thundersvc.NewProber, services.NewPlatformThunderSecretReader, services.NewPlatformThunderURLReader, ProvideEnvThunderResolverWithEndpoints, services.NewMCPServerProbe,
 )
 
-var serviceProviderSet = wire.NewSet(services.NewAgentManagerService, services.NewInfraResourceManager, services.NewAgentTokenManagerService, fileauth.NewService, ProvideThunderConfig, services.NewAgentThunderReconcilerService, services.NewSecretJobWorker, services.NewEnvironmentService, ProvideEventBus,
+var serviceProviderSet = wire.NewSet(services.NewAgentManagerService, services.NewInfraResourceManager, services.NewAgentTokenManagerService, fileauth.NewService, ProvideThunderConfig, services.NewAgentThunderReconcilerService, services.NewSecretJobWorker, services.NewAuditRetentionWorker, services.NewEnvironmentService, ProvideEventBus,
 	ProvideEventPublisher, repositories.NewEventOutboxRepository, ProvideDestinationDrivers, services.NewEventDestinationService, services.NewEventSubscriptionService, wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)), wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)), services.NewEventDispatcherService, services.NewLLMProviderTemplateService, services.NewLLMProviderService, services.NewMCPServerService,
 )
 
@@ -307,16 +314,18 @@ func ProvideLogger() *slog.Logger {
 
 // ProvideAuditRecorder builds the audit recorder.
 //
-// Records go to stdout as structured JSON, where the platform's log pipeline
-// already collects them. That also gives the trail a copy this service cannot
-// rewrite, since there is no write path from here back into the log store.
-func ProvideAuditRecorder(cfg config.Config, logger *slog.Logger) audit.Recorder {
+// Records are stored in the database, where the audit API reads them, and go
+// to stdout as structured JSON as well. The stdout copy is one a log pipeline
+// can keep where this service cannot rewrite it, since there is no write path
+// from here back into a log store. A fail-closed record must reach both.
+func ProvideAuditRecorder(cfg config.Config, db *gorm.DB, logger *slog.Logger) audit.Recorder {
 	if !cfg.Audit.Enabled {
 		logger.Warn("audit logging is disabled; no record of privileged operations will be kept",
 			"setting", "AUDIT_ENABLED")
 		return audit.NewNoopRecorder()
 	}
-	return audit.NewRecorder(audit.NewStdoutSink(), logger, audit.Config{
+	sink := audit.NewMultiSink(audit.NewStdoutSink(), repositories.NewAuditEventSink(db))
+	return audit.NewRecorder(sink, logger, audit.Config{
 		BufferSize:    cfg.Audit.BufferSize,
 		BatchSize:     cfg.Audit.BatchSize,
 		FlushInterval: time.Duration(cfg.Audit.FlushIntervalMs) * time.Millisecond,
@@ -339,7 +348,7 @@ var loggerProviderSet = wire.NewSet(
 )
 
 var repositoryProviderSet = wire.NewSet(
-	ProvideAgentThunderClientRepository, repositories.NewEventRepository, repositories.NewLLMProviderTemplateRepo, repositories.NewLLMProviderRepo, repositories.NewMCPServerRepo,
+	ProvideAgentThunderClientRepository, repositories.NewAuditRepository, repositories.NewEventRepository, repositories.NewLLMProviderTemplateRepo, repositories.NewLLMProviderRepo, repositories.NewMCPServerRepo,
 )
 
 // Test client providers

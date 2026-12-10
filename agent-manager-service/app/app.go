@@ -250,6 +250,13 @@ func Run(secretProvider secretmanagersvc.Provider, opts Options) {
 		os.Exit(1)
 	}
 
+	// Deletes audit records once they are past their retention.
+	auditRetentionCtx, auditRetentionCancel := context.WithCancel(backgroundCtx)
+	if err := dependencies.AuditRetentionWorker.Start(auditRetentionCtx); err != nil {
+		slog.Error("failed to start the audit retention worker", "error", err)
+		os.Exit(1)
+	}
+
 	// Start publishing events. The bus is set up in the background, so a NATS
 	// server that is still starting does not hold up the API; events raised
 	// meanwhile wait in the durable outbox.
@@ -310,6 +317,11 @@ func Run(secretProvider secretmanagersvc.Provider, opts Options) {
 		secretJobWorkerCancel()
 		if err := dependencies.SecretJobWorker.Stop(); err != nil {
 			slog.Error("error stopping secret vault job worker", "error", err)
+		}
+
+		auditRetentionCancel()
+		if err := dependencies.AuditRetentionWorker.Stop(); err != nil {
+			slog.Error("error stopping the audit retention worker", "error", err)
 		}
 
 		eventsCancel()
@@ -396,7 +408,7 @@ func recordStartupPosture(recorder audit.Recorder) {
 		ctx, audit.ActionSystemStartup,
 		audit.Actor(audit.ActorSystem, "system:agent-manager-service", ""),
 		audit.SurfaceOpt(audit.SurfaceSystem),
-		audit.Detail("sinks", []string{"stdout"}),
+		audit.Detail("sinks", []string{"stdout", "database"}),
 	)
 }
 

@@ -176,10 +176,10 @@ type EventsConfig struct {
 
 // AuditConfig controls the audit trail.
 //
-// Records are written to stdout as structured JSON and collected by the
-// platform's log pipeline. Retention and immutability are therefore properties
-// of that pipeline, not of this service — see docs/audit-logging.md, which
-// documents the retention the deployment must provide.
+// Records are stored in the database, where the audit API reads them and a
+// cleanup job deletes them after their retention. They are also written to
+// stdout as structured JSON, so a log pipeline can keep a copy this service
+// cannot rewrite — see docs/audit-logging.md.
 type AuditConfig struct {
 	// Enabled turns audit recording on. Disabling it leaves the platform with
 	// no record of who changed what, so it should only be off for local
@@ -197,6 +197,21 @@ type AuditConfig struct {
 	// FlushIntervalMs bounds how long an event waits before being written, so a
 	// quiet service still emits promptly.
 	FlushIntervalMs int
+
+	// RetentionDays is how long control-plane records (audit_events) are kept;
+	// 0 keeps them for good.
+	RetentionDays int
+
+	// TrafficRetentionDays is how long gateway traffic records
+	// (audit_traffic_events) are kept; 0 keeps them for good.
+	TrafficRetentionDays int
+
+	// QueryRateLimitPerMinute bounds how many audit searches one organization
+	// may run a minute.
+	QueryRateLimitPerMinute int
+
+	// QueryTimeoutSeconds bounds one audit search.
+	QueryTimeoutSeconds int
 }
 
 // SecretManagerConfig holds secret manager client configuration
