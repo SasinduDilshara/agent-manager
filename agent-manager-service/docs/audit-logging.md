@@ -4,7 +4,9 @@ Agent Manager records who did what, to which resource, with what outcome. This d
 
 ## What gets recorded
 
-Every state-changing API call, every authorization denial, and every rejected token *attempts* one record. Records are written to **stdout as structured JSON** tagged `log_type=audit`, for a log pipeline to collect from the `amp-api` container.
+Every state-changing API call, every authorization denial, and every rejected token *attempts* one record. Records are stored in Agent Manager's database (`audit_events`), where the audit API and the console's Audit Logs page read them, and are also written to **stdout as structured JSON** tagged `log_type=audit`, for a log pipeline to keep a copy the service cannot rewrite.
+
+Beside these control-plane records, the trail holds a **gateway traffic record** for every request an AI Gateway served: each LLM, MCP and A2A call an agent made through it (`audit_traffic_events`; see [Gateway traffic records](#gateway-traffic-records)).
 
 "Attempts" rather than "produces", because two paths deliberately emit less than one record per event: authentication and internal-surface denials are rate-limited per source (see [Denials](#denials)), and ordinary buffered records are dropped rather than allowed to block a request when the buffer fills. The two end up in different places. Suppressed JWT authentication failures are reported in the trail: their count rides on the next emitted `authn:failure` record as `suppressedCount` (repeats on the internal surface are suppressed without a count). Buffer drops are counted and logged only to the application log (`audit buffer full; event dropped`, with a running `droppedTotal`) — they do **not** reach the audit trail, because `system:audit-dropped` is registered but nothing emits it (see [Not yet covered](#not-yet-covered)). Either way, the record count is a floor, not an exact tally. The one path with no such allowance is `audit.Begin`, which refuses the operation rather than losing the record (see [Reliability](#reliability)).
 
@@ -33,6 +35,19 @@ When a semantic event describes a successful request, the coverage tier stands d
 - **Reads only when they disclose credentials or security configuration** — API-key listings, gateway tokens, agent identities, role assignments, identity-provider configuration. Auditing every GET would multiply volume several-fold for little forensic gain.
 - One documented exemption: `POST /utils/generate-name`, which suggests a name and persists nothing.
 - **Module routes and tools follow the same rules.** A module's mutating route (under `/api/v1`, like the core's) is recorded under its permission, or under an action its manifest declares and the route names with `modkit.Audit`; the manifest gives that action its class and severity, and `modkit.Audit` on a read records the read. `api/module_routes_invariant_test.go` checks it for the test module and the AI Gateway.
+
+### Gateway traffic records
+
+A gateway's `traffic_logging` http sink posts its traffic-log lines, in batches, to `POST /api/internal/v1/gateways/traffic-logs` on the internal server, authenticated with the gateway's own token in the `api-key` header. The Compose stack's bundled gateway does so out of the box (`GATEWAY_TRAFFIC_LOGGING`, on by default); a self-hosted gateway is configured the same way ([AI Gateway](../../docs/amp-lite/ai-gateway.md)). The AI Gateway module serves the route and hands the records to the core through `audit.traffic/v1`, which stores them:
+
+- **Only the gateway's known fields are kept.** Each line is decoded into the traffic-log schema and encoded again; request and response headers and bodies, and any field the schema does not have, never reach the trail. The line as kept is returned under `raw`.
+- **The gateway that sent a line decides whose it is.** Its organization is the authenticated gateway's, whatever the line says, and its environment is the one the line names only when the gateway serves it, else the gateway's own.
+- **Each call is attributed.** The actor is the acting party of a delegation (`act`) claim, an agent's identity, an Agent Manager agent token, a user, a service client, or an API key; the agent is the caller of an LLM or MCP call (its LLM proxy, MCP mapping, identity or API key), or the agent called on its exposure or A2A proxy. An API key appears only as the gateway's HMAC fingerprint of it, which the module matches with the same key (`TRAFFIC_LOG_FINGERPRINT_KEY`, written by `amp init ai-gateway` beside the registration token); without the key, API keys stay unattributed.
+- **Outcome:** `deny` for a policy denial or a 401/403, `failure` for a 4xx/5xx, an MCP JSON-RPC error, or an A2A task that failed or was rejected inside a 200, `success` otherwise.
+- **Limits:** a batch is at most 2 MiB and 1,000 lines; a line that is malformed, more than 256 KiB, older than a day or from the future is counted and skipped, and the rest of the batch is kept. Each gateway may post about 2 batches a second (bursts of 10), and at most 8 batches are stored at once; above that the route answers 429 and the sink retries. A batch the trail cannot take now answers 503, which the sink also retries.
+- **The route's own record** is `ai_gateway:gateway:relay_traffic_logs`, coalesced per gateway and status class every 5 minutes.
+
+The released gateway images log the request, its status and its API. The caller identity, the denying policy and the LLM, MCP and A2A details come with a gateway release that has the traffic-log audit fields (wso2/api-platform#4655).
 
 ### Record shape
 
@@ -95,7 +110,7 @@ Every record carries these fields where they apply; empty fields are omitted.
 | `severity` | `1` info · `2` notice · `3` warning · `4` critical. |
 | `outcome` | `success`, `failure`, `deny`, or `unknown` for an intent record whose outcome never arrived. |
 | `actorType` | `user` · `service` · `agent` · `gateway` · `system` · `anonymous`. |
-| `actorId` | Who did it. For a user, the token subject — a Thunder user id, not an email or username (resolve it with `GET /api/v1/identities/users/{userId}`). For other actors: a gateway id or `system:<component>`. |
+| `actorId` | Who did it. For a user, the token subject — a Thunder user id, not an email or username (resolve it with `GET /api/v1/identities/users/{userId}`). For other actors: a gateway id, a client id (a client-credentials token, recorded as `service` with `authMethod: client-credentials`) or `system:<component>`. |
 | `actorOuId` | The actor's organization unit, from the token. |
 | `actorTokenId` | The token's `jti` — the join key to Thunder's login records (see [The authentication gap](#the-authentication-gap)). |
 | `actorDisplay` | Reserved for a human-readable name. No emit site populates it today, so records carry the id alone. |
@@ -106,15 +121,16 @@ Every record carries these fields where they apply; empty fields are omitted.
 | `userAgent` | Distinguishes the console from `amctl` from a script. |
 | `correlationId` | Ties the record to the request logs; matches the `x-correlation-id` response header. |
 | `requestMethod` · `requestPath` | HTTP verb and the **route pattern**, never the raw URL. The one exception is `authn:failure` on the REST edge: the token is rejected before route matching, so the record carries the URL path — without its query string. |
-| `ouId` · `orgHandle` | Tenant, taken from the token — never from the URL path. |
-| `resourceType` · `resourceId` · `resourceName` | What was acted on. Names are recorded deliberately, including secret names. |
-| `projectName` · `environment` | Scope. On an environment-scoped operation, such as an agent API key, `environment` is what separates a sandbox change from a production one. |
+| `ouId` · `orgHandle` | Tenant, taken from the token — never from the URL path. On the internal server, which has no token, the organization of the gateway the handler authenticated. |
+| `resourceType` · `resourceId` · `resourceName` | What was acted on. Names are recorded deliberately, including secret names. A coverage-tier record that no handler annotated names the action's own object: the path parameter that identifies it (`{providerId}` for `llm_provider:update`, a bare `{id}` by the collection before it), or for a create the uuid, id, name or handle its response returned. A parameter that names a parent is not the object, so such a record names none, and its `pathParams` give the context. A create's id is recorded only once the object is stored (`audit.BeginCreate`), so a create refused for a taken name names no id that never existed. |
+| `projectName` · `environment` | Scope: what a semantic record names, else the `{projName}` path parameter or `project` query parameter, and the environment parameter. On an environment-scoped operation, such as an agent API key, `environment` is what separates a sandbox change from a production one. |
+| `agentName` | The agent the record is about: the `{agentName}` a route's path names (on every record of the request), the agent an emit site names, or the agent a record acts on. It is what the audit API filters records by agent on. |
 | `statusCode` · `durationMs` | HTTP status and request duration, on coverage-tier records. |
 | `errorCode` · `errorMessage` | Failure detail. `errorMessage` passes through the secret-shaped masker, since upstream errors can echo whole response bodies. |
 | `requiredPermission` | The scope that gated the call, recorded on allow and deny alike. |
 | `details` | Per-action fields. Only keys the action declares survive; the rest are dropped and listed under `_droppedKeys`. |
 
-Every action may also carry the shared detail keys from `audit/schema.go`: `envelope` (a coverage-tier record), `attemptEventId` (a `Begin` outcome record), `tool` (MCP surface), `suppressedCount` (rate-limited `authn:failure`), `reason` and `missingScope` (a request a module refused for a scope only it can check, such as the AI Gateway's environment tier) and `_droppedKeys`. `pathParams` and `repeatCount` are declared but not set by any emit site today.
+Every action may also carry the shared detail keys from `audit/schema.go`: `envelope` (a coverage-tier record), `attemptEventId` (a `Begin` outcome record), `tool` (MCP surface), `suppressedCount` (rate-limited `authn:failure`), `reason` and `missingScope` (a request a module refused for a scope only it can check, such as the AI Gateway's environment tier) and `_droppedKeys`. `pathParams` (a coverage-tier record's path parameters, other than the organization, as `name=value`, masked as a path id is) is set by the coverage tier. `repeatCount` is declared but not set by any emit site today.
 
 ### Action taxonomy
 
@@ -155,7 +171,14 @@ Resource **names** are recorded deliberately, including secret names. A name is 
 
 ## Looking things up
 
-Records are newline-delimited JSON on stdout. These work with `jq` against a collected log file and translate directly to a SIEM query.
+**The audit API.** `GET /api/v1/audit-events` returns the organization's control-plane and gateway traffic records in one shape, newest first, and needs `audit:read` (held by Admin). The organization is the caller's own, from the token. Filters: `startTime`/`endTime` (RFC 3339; the last 24 hours by default, at most 186 days), `category` (`OPERATIONAL` for the control plane; `LLM`, `MCP`, `A2A`, `OTHER` for gateway traffic), `agent` (`project/agent` or `agent`), `project`, `outcome` (`SUCCESS`, `DENIED`, `FAILED`, `STARTED`), `actor` and `search` (case-insensitive substrings; at most 31 days unless an agent or project is set), `limit` (at most 200), `cursor` and `sort`. `categoryCounts` counts every category under every other filter; counts stop at 10,000 (`totalRelation: gte`). Searches are rate limited per organization (`AUDIT_QUERY_RATE_LIMIT_PER_MINUTE`, 429 with `Retry-After`) and bounded by `AUDIT_QUERY_TIMEOUT_SECONDS` (503). **Every search is itself recorded** as `audit:read`, with its filters and how much it returned. The console's Audit Logs page (organization menu, for holders of `amp:audit:read`) reads the same API.
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" \
+  "$AMP/api/v1/audit-events?agent=checkout/support-bot&outcome=DENIED&startTime=2026-12-01T00:00:00Z"
+```
+
+**The stdout copy.** Records are also newline-delimited JSON on stdout. These work with `jq` against a collected log file and translate directly to a SIEM query.
 
 Who issued this agent API key?
 
@@ -204,17 +227,17 @@ jq 'select(.correlation_id=="c0ffee-…" or .event.correlationId=="c0ffee-…")'
 
 ## Deployment requirements
 
-### Retention is not provided by this service
+### Retention
 
-Records go to stdout. **Retention, immutability and access control are properties of your log pipeline, not of Agent Manager.**
+The database keeps control-plane records for `AUDIT_RETENTION_DAYS` and gateway traffic records for `AUDIT_TRAFFIC_RETENTION_DAYS` (186 days each by default; 0 keeps them for good). A cleanup job on every replica deletes older records, oldest first, in batches of 1,000.
 
-Docker keeps a container's stdout only as long as the container and its log driver allow, which is far shorter than the evidence period most audits require (SOC 2 evidence periods typically run 3–12 months; ISO 27001 A.5.33 requires retention per a defined policy). **Route `log_type=audit` records to a dedicated index or bucket with a retention period that matches your obligations**, ideally write-once storage.
+The database copy is for looking things up, not for evidence. Most audits require a longer, tamper-evident record (SOC 2 evidence periods typically run 3–12 months; ISO 27001 A.5.33 requires retention per a defined policy). **Route the stdout copy (`log_type=audit`) to a dedicated index or bucket with a retention period that matches your obligations**, ideally write-once storage. Gateway traffic records are in the database only; a gateway's own stdout (`outputs = ["stdout", "http"]`) gives the pipeline a copy of those too.
 
 This is the single most important thing to get right. Everything else here is already done for you.
 
 ### Tamper evidence
 
-Agent Manager has no write path back into the log store, so the collected copy is one the service itself cannot rewrite. That is a genuine property and it is the basis for treating the pipeline copy as authoritative. It is **not** protection against someone with write access to the log store itself — for that, use write-once storage or forward to a SIEM that platform administrators do not also administer.
+Agent Manager has no write path back into a log store, so a pipeline's copy of stdout is one the service itself cannot rewrite. That is a genuine property and it is the basis for treating the pipeline copy as authoritative. The database copy is not: anyone who can write to the database can change it. Neither is protection against someone with write access to the log store itself — for that, use write-once storage or forward to a SIEM that platform administrators do not also administer.
 
 ### Separation of duties
 
@@ -264,7 +287,7 @@ One way past the ordinary check is recorded even when the request succeeds, alon
 
 Drops are counted and logged to the application log, at most once every 30 seconds, with the running total. A trail that silently loses records is worse than one that admits it — which is why emitting `system:audit-dropped` into the trail itself is listed under [Not yet covered](#not-yet-covered).
 
-**The honest limit of "fail-closed" here:** a successful write means the record reached the process's output, not that it reached durable storage. This catches the common failure — the process is running but its sink is broken — but it is not the atomic "change and record commit together" guarantee a same-database write would give. `audit.Begin` therefore writes an *intent* record before an external mutation and an *outcome* record after. A record left at `outcome: "unknown"` means the process died mid-operation; that orphan is deliberate forensic signal, not a defect.
+**The honest limit of "fail-closed" here:** a synchronous write succeeds once the record is committed to the database and written to stdout; if either fails, the operation is refused. That is durable, but it is not the atomic "change and record commit together" guarantee a write in the change's own transaction would give. `audit.Begin` therefore writes an *intent* record before an external mutation and an *outcome* record after. A record left at `outcome: "unknown"` means the process died mid-operation; that orphan is deliberate forensic signal, not a defect.
 
 **Where the intent record sits.** `audit.Begin` is placed immediately before the *commit point* — the first change — not at the top of the operation. In `DeleteAgent` and the project delete only read-only checks run before it (the project exists, no module refuses the delete, the project holds no agents), so a refused `Begin` leaves nothing changed and only the coverage-tier envelope records the attempt. On a fail-closed AI Gateway route (`modkit.AuditFailClosed`) the core writes the intent record before the handler runs at all.
 
@@ -280,8 +303,13 @@ The buffer is flushed on shutdown **after both HTTP servers stop**, so in-flight
 | `AUDIT_BUFFER_SIZE` | `4096` | Queued events before dropping. |
 | `AUDIT_BATCH_SIZE` | `200` | Events written per sink call. |
 | `AUDIT_FLUSH_INTERVAL_MS` | `1000` | Maximum time an event waits before being written. |
+| `AUDIT_RETENTION_DAYS` | `186` | Days control-plane records are kept in the database; 0 keeps them for good. |
+| `AUDIT_TRAFFIC_RETENTION_DAYS` | `186` | Days gateway traffic records are kept; 0 keeps them for good. |
+| `AUDIT_QUERY_RATE_LIMIT_PER_MINUTE` | `60` | Audit searches one organization may run a minute. |
+| `AUDIT_QUERY_TIMEOUT_SECONDS` | `10` | How long one audit search may run. |
+| `MODULE_AI_GATEWAY_TRAFFIC_LOG_FINGERPRINT_KEY` | — | The key gateways fingerprint API keys with (`traffic_logging.token_fingerprint_key`); the Compose stack reads the one `amp init` writes. |
 
-Docker Compose: the stack (`deployments/standalone/docker-compose.yml`) sets none of these, so the defaults apply. To change one, add it to the `environment` of the `amp-api` service.
+Docker Compose: the stack (`deployments/standalone/docker-compose.yml`) sets none of the `AUDIT_` settings, so the defaults apply; to change one, add it to the `environment` of the `amp-api` service. `GATEWAY_TRAFFIC_LOGGING=false` in `.env` stops the bundled gateway posting its traffic log.
 
 ## Adding a semantic event
 
@@ -374,6 +402,7 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `agent:create` | config | 2 notice | `agentName`, `agentType`, `tool` |
 | `agent:delete` | config | 3 warning | `agentName` |
 | `agent:read` | read | 1 info | — |
+| `audit:read` | read | 2 notice | `actor`, `agents`, `categories`, `cursorUsed`, `endTime`, `environment`, `limit`, `outcomes`, `project`, `rejectedParameter`, `resultCount`, `search`, `searchTruncated`, `sort`, `startTime`, `totalMatched` |
 | `authn:failure` | authn | 3 warning | `authHeader`, `reason` |
 | `authn:login` | credential | 4 critical | `expiresIn`, `reason`, `roles`, `username` |
 | `authz:deny` | authz | 3 warning | `grantedScopes`, `missingScope`, `reason`, `requestedOrgId` |
@@ -382,7 +411,7 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `event-destination:create` | credential | 4 critical | `availability`, `destination`, `kind`, `projects` |
 | `event-destination:delete` | credential | 4 critical | `availability`, `destination`, `kind`, `projects` |
 | `event-destination:rotate-secret` | credential | 4 critical | `availability`, `destination`, `kind`, `projects` |
-| `event-destination:test` | config | 2 notice | — |
+| `event-destination:test` | config | 2 notice | `availability`, `delivered`, `destination`, `kind`, `projects`, `statusCode` |
 | `event-destination:update` | credential | 4 critical | `availability`, `destination`, `kind`, `projects` |
 | `event-subscription:create` | config | 2 notice | `allEvents`, `destinationId`, `enabled`, `environments`, `eventCount`, `scope` |
 | `event-subscription:delete` | config | 2 notice | `allEvents`, `destinationId`, `enabled`, `environments`, `eventCount`, `scope` |
@@ -403,6 +432,7 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `system:agent-identity-exhausted` | credential | 3 warning | `agentName`, `environment`, `reason` |
 | `system:agent-identity-provisioned` | credential | 2 notice | `agentName`, `clientId`, `environment` |
 | `system:audit-dropped` | system | 4 critical | `droppedTotal`, `sink` |
+| `system:event-delivery` | config | 2 notice | `attempts`, `destinationKind`, `eventId`, `eventScope`, `eventType`, `reason`, `status`, `statusCode`, `subscriptions` |
 | `system:startup` | system | 2 notice | `instance`, `sinks`, `version` |
 | `user:create` | identity | 4 critical | `attributeCount`, `attributeKeys`, `containsSensitiveKey`, `email`, `groups`, `userType`, `username` |
 | `user:delete` | identity | 4 critical | `username` |

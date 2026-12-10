@@ -151,6 +151,16 @@ docker compose exec amp-api amp module health ai-gateway
 
 While it is off, its console pages, API and scopes are gone, an agent registered with LLM providers or MCP servers is refused, and its data is kept. Listing it again and restarting turns it back on. In this preview the gateway controller restarts in a loop while the gateway is off, and the gateway runtime keeps serving its last configuration; once the gateway is on again it connects on its next restart. `amp module health ai-gateway` lists each gateway and whether it is connected.
 
+## Audit logs
+
+Agent Manager keeps an audit trail of who changed what in your organization, and of every LLM, MCP and A2A call an agent made through the gateway. Open **Audit Logs** in the organization menu (it needs the `amp:audit:read` scope, which the Admin role holds) to search it by time, category, agent, project, outcome, actor or text, open a record for its details, and export what you found as CSV or JSON. Over the API, `GET /api/v1/audit-events` returns the same records.
+
+- **What it holds:** control-plane changes (agents, keys, identities, roles, gateways and the rest), denials and rejected tokens, and the bundled gateway's traffic, one record per request with the agent it belongs to. Request and response bodies, headers and credentials are never recorded.
+- **How long:** 186 days, for each kind (`AUDIT_RETENTION_DAYS` and `AUDIT_TRAFFIC_RETENTION_DAYS` on `amp-api`). For audit evidence, keep the records `amp-api` also writes to its log (`log_type=audit`) in storage of your own.
+- **Gateway traffic:** `GATEWAY_TRAFFIC_LOGGING=false` in `.env` stops the bundled gateway sending it. The gateway images this release pins record the request, its status and its API; who called, the denying policy and the LLM, MCP and A2A details need a gateway release with the traffic-log audit fields.
+
+[Audit logging](../agent-manager-service/docs/audit-logging.md) is the full reference.
+
 ## Command line
 
 `amctl` is the command-line client for the Agent Manager API. See [cli](../cli).

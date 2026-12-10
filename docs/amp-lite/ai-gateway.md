@@ -40,6 +40,7 @@ What it already does as a module:
   | `reconcile_render_interval_seconds`, `_place_interval_seconds`, `_drift_interval_seconds`, `_render_lease_seconds`, `_render_attempt_budget` | The reconcile worker. |
   | `failure_threshold_seconds`, `failure_max_age_seconds`, `failure_percentage_threshold` | The platform gateway failure summary. |
   | `agent_cors_allowed_origin`, `_methods`, `_headers`, `agent_cors_allow_credentials` | The CORS policy agents' gateway routes get by default. |
+  | `traffic_log_fingerprint_key` | The key gateways fingerprint API keys with in their traffic-log lines, so the audit trail ties an API-key call to its key and agent. Compose reads the one `amp init ai-gateway` writes beside the registration token. |
 
   On the gateway containers, in the Compose stack the `gateway-config` service's environment, which `deployments/standalone/gateway/render.sh` renders into the controller's and runtime's `config.toml` from `gateway/config.toml.tmpl`:
 
@@ -51,8 +52,34 @@ What it already does as a module:
   | `GATEWAY_THUNDER_ISSUER`, `GATEWAY_THUNDER_JWKS_URL` | The platform ThunderID, trusted for agent identities as the `ThunderKeyManager` key manager. Optional, but set together; Compose sets the issuer from `THUNDER_PUBLIC_URL`, ThunderID's own public URL, which `amp-api` also takes as `thunder.base_url`, so the three cannot drift. Without them the gateway trusts no platform identity provider, so Agent Identity on MCP proxies is unavailable there, as on any self-hosted gateway. |
   | `GATEWAY_ADMIN_PASSWORD` | The gateway's admin password; generated on the first run and kept when unset. |
   | `GATEWAY_FILE_OWNER` | The `uid:gid` every file is given (`10001:10001`, the gateway's user). |
+  | `GATEWAY_TRAFFIC_LOGGING` | `true` (the default): the gateway posts a traffic-log line per request to Agent Manager's audit trail (see below); `false`: none. |
 
   `gateway-config` also generates the gateway's encryption key and listener certificate on the first run and keeps them. Agent Manager hands the gateway one thing, its registration token: `amp init ai-gateway DIR` writes it to `DIR/registration-token`, from `default_gateway_token`, or generated on the first run and kept when unset, and `gateway-config` renders it into `config.toml`. The server reads none of the gateway's settings: it records `ThunderKeyManager` among the default gateway's identity providers from the core's platform ThunderID, where agent identities live (`rt.Core().IdentityProvider`: `thunder.base_url` as the issuer, and its key set as the API dials it, `thunder.resolve_to_host` or else the base URL, with `/oauth2/jwks`), because agent OAuth accepts only recorded issuers and a managed gateway refuses identity providers added through the API. It does so whichever provider operators sign in through, and records none only when no ThunderID is configured.
+
+  **The audit trail of agents' calls.** With `GATEWAY_TRAFFIC_LOGGING`, `config.toml` gets a `[traffic_logging]` http sink that posts one line per request, in batches, to `https://<GATEWAY_CONTROLPLANE_HOST>/api/internal/v1/gateways/traffic-logs` with the registration token in the `api-key` header, and captures no request or response headers or bodies (`[collector]`). It fingerprints API keys with the `traffic-log-fingerprint-key` that `amp init ai-gateway` writes beside the token (generated on the first run and kept), which the module reads too (`traffic_log_fingerprint_key`). The module authenticates the gateway, keeps each line's known fields only, pins it to the gateway's organization and environment, attributes the call to its agent and stores it through the core's `audit.traffic/v1`; [Audit logging](../../agent-manager-service/docs/audit-logging.md#gateway-traffic-records) has the rules. A self-hosted gateway gets the same with these lines in its own `config.toml`:
+
+  ```toml
+  [collector]
+  request_headers = false
+  response_headers = false
+  request_body = false
+  response_body = false
+  [traffic_logging]
+  enabled = true
+  outputs = ["http"]
+  audit_claims = ["act"]
+  # The deployment's key (traffic_log_fingerprint_key), so API-key calls are attributed.
+  token_fingerprint_key = "<key>"
+  [traffic_logging.http]
+  endpoint = "https://<Agent Manager's internal server>/api/internal/v1/gateways/traffic-logs"
+  [traffic_logging.http.auth]
+  type = "header"
+  [traffic_logging.http.auth.header]
+  name = "api-key"
+  value = "<the gateway's token>"
+  ```
+
+  The images the stack pins (`2026.09.24`) log the request, its status and its API, and ignore the keys they do not know (`audit_claims`, `token_fingerprint_key`); the caller identity, the denying policy and the LLM, MCP and A2A details come with a gateway release that has the traffic-log audit fields.
 
   Identity providers a gateway trusts for agent OAuth live in its `config.toml` (`[[policy_configurations.jwtauth_v1.keymanagers]]`), which the gateway reads at start. The identity provider routes (`/gateways/{gatewayID}/identity-providers`) keep only the module's record of them, which agent OAuth settings are checked against; the console generates the matching `config.toml` entry, which the operator adds to the gateway before restarting it.
 

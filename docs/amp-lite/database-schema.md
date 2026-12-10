@@ -18,7 +18,7 @@ AMP Lite is a version of Agent Manager that runs anywhere, with no OpenChoreo. E
 - Thunder ships with Lite. With an identity provider (`auth.mode: idp`) it gives every external agent its agent ID; with file sign-in agent identities are not provisioned. Thunder keeps its own separate database; ours stores only IDs returned by Thunder's API.
 - Gateways belong to an org, with no limit per org, and are managed by the `ai-gateway` module. With `amp`, the trial org's bundled gateway is running out of the box; users add more (managed or self-hosted).
 - Secrets live in our database, encrypted. Production can plug in an external vault.
-- Audit log (console actions) and console usage tracking are stored in our database.
+- The audit log (control-plane changes, and every call a gateway served) and console usage tracking are stored in our database.
 - Traces, runtime logs, build logs and metrics are not stored in Lite; they come back with an observability module and its own store.
 - Databases: SQLite ships with Lite and holds everything. Production uses PostgreSQL 18, SQL Server 2025 or Oracle 19c.
 
@@ -369,7 +369,7 @@ Today: `event_destinations`, `event_subscriptions`, `event_deliveries`, `event_o
 
 ### Audit log
 
-Today audit events (`audit.Event`, schema version 1) go only to stdout through `audit.Sink`. Lite adds a database sink and a read API.
+Audit events (`audit.Event`, schema version 1) go to the database through the recorder's database sink, and to stdout as well (`audit.NewMultiSink`). Gateway traffic records, which gateways post and the AI Gateway module attributes, go to their own table through the core capability `audit.traffic/v1`.
 
 `audit_events`: one row per event, insert only, never updated.
 
@@ -397,6 +397,7 @@ Today audit events (`audit.Event`, schema version 1) go only to stdout through `
 | resource_id | short text (255) | yes | |
 | resource_name | short text (255) | yes | Kept as text so the entry survives the resource's deletion. |
 | project_name, environment_name | short text (63) | yes | Same reason; no FKs. |
+| agent_name | short text (63) | yes | The agent the record is about, so the read API filters by agent on a column. |
 | status_code | whole number | yes | |
 | error_code | short text (64) | yes | |
 | error_message | long text | yes | |
@@ -405,10 +406,36 @@ Today audit events (`audit.Event`, schema version 1) go only to stdout through `
 | details | JSON | yes | Already redacted by `audit/redact.go`. |
 
 - No foreign keys at all: the log must outlive whatever it describes, and writes must never fail on a missing parent. This is the one exception to rule 6.
-- Indexes: (org_id, occurred_at, id); (org_id, actor_id, occurred_at); (org_id, resource_type, resource_id, occurred_at); (org_id, action, occurred_at).
-- Writes are batched by the sink. Actions that must not run unrecorded (today's fail-closed policy) wait for their row to commit.
-- Retention: a cleanup job deletes rows older than a configured number of days, in small batches.
-- Read API: `GET /orgs/{org}/audit-events`, admin role only. Filters: time range, actor, action, resource type and id, outcome. Newest first, keyset paging on (occurred_at, id).
+- Indexes: (org_id, occurred_at, id); (org_id, actor_id, occurred_at); (org_id, resource_type, resource_id, occurred_at); (org_id, action, occurred_at); (org_id, agent_name, occurred_at).
+- Writes are batched by the sink, one transaction a batch, and values are cut to their columns. Actions that must not run unrecorded (the fail-closed policy) wait for their row to commit.
+- Retention: a cleanup job deletes rows older than `AUDIT_RETENTION_DAYS` (186), oldest first, in batches of 1,000.
+- Read API: `GET /api/v1/audit-events` (the organization from the token), `audit:read` (Admin). Filters: time range, category, agent, project, environment, outcome, actor and free text. Newest first by default, keyset paging on (occurred_at, id), over this table and `audit_traffic_events` merged.
+
+`audit_traffic_events`: one row per request a gateway served, insert only.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | ID | no | PK, UUID v7 the core generates. |
+| org_id | ID | no | The organization of the gateway that sent the line, never one the line claims. |
+| occurred_at | time | no | The line's own time (at most a day old). |
+| gateway_id | ID | no | The gateway that sent the line. |
+| gateway_event_id, gateway_seq | short text (64), whole number | yes | The gateway's id of the line and its per-process sequence number; a gap is a lost line. |
+| environment_name | short text (63) | yes | An environment the gateway serves. |
+| category | short text (16) | no | LLM, MCP, A2A, OTHER (CHECK). |
+| action | short text (128) | no | e.g. `llm:chat`, `mcp:tools/call`, `a2a:SendMessage`. |
+| outcome | short text (16) | no | success, failure, deny (CHECK). |
+| status_code | whole number | yes | |
+| actor_type, actor_id, actor_display, auth_method, client_id, token_id | short text | yes (type no) | Who called; `token_id` is a token id or the gateway's fingerprint of an API key, never a credential. |
+| agent_id, agent_name, project_name | ID, short text (63) | yes | The agent the call is attributed to. No FKs: the record outlives the agent. |
+| api_kind, api_id, api_name | short text | yes | What the gateway served the request for. |
+| model, request_model, mcp_method, mcp_tool, denied_policy, a2a_operation | short text | yes | What the free-text search reads. |
+| correlation_id, source_ip, user_agent, duration_ms | | yes | |
+| details | JSON | yes | Shown, never filtered: delegation, decision, LLM, MCP, A2A, guardrail and error blocks, the summary and the path without its query. |
+| raw | JSON | yes | The gateway's line as kept: its known fields only, no headers or bodies. |
+
+- No foreign keys, as for `audit_events`.
+- Indexes: (org_id, occurred_at, id); (org_id, agent_name, occurred_at); (org_id, project_name, occurred_at); (org_id, category, occurred_at).
+- Retention: `AUDIT_TRAFFIC_RETENTION_DAYS` (186), by the same cleanup job.
 
 ### Console usage
 
@@ -595,5 +622,5 @@ The schema above is the target. The migrations currently differ in these places:
 - `agent_model_configs.type` allows `llm | mcp | agent` rather than `llm | mcp | other`.
 - `agent_model_config_mcp_envs` has an extra `mcp_proxy_id` column, and `a2a_proxies` an extra `artifact_id`.
 - `gateways` also enforces that a self-hosted gateway is egress only.
-- `audit_events` and `usage_events` exist, but nothing writes or reads them yet.
+- `usage_events` exists, but nothing writes or reads it yet.
 - The gateway's `gwmodels` (`modules/aigateway/gwmodels/rest_api.go`) still defines a table that is in no schema: `rest_apis`.
