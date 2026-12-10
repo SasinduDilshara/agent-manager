@@ -75,6 +75,10 @@ type InternalCaller struct {
 	// Kind is the kind of caller ("gateway"), ID its id once known.
 	Kind string
 	ID   string
+	// OrgID is the organization the authenticated caller belongs to, so the
+	// route's records are the organization's: the internal server has no
+	// token to take it from. Not set on a refused caller.
+	OrgID string
 	// AuthMethod is how it authenticated ("api-key").
 	AuthMethod string
 	// Refused is set when the handler refused the caller: a short reason

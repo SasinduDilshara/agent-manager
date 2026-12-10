@@ -57,6 +57,11 @@ var secretShapedPatterns = []struct {
 	{"high-entropy", regexp.MustCompile(`\b[A-Za-z0-9+/_-]{40,}={0,2}\b`)},
 }
 
+// eventIDPattern is the exact shape of a platform event id (KindEventID): the
+// "evt_" prefix, an optional lower-case producer tag, and a UUID. Nothing of
+// that shape can carry a credential.
+var eventIDPattern = regexp.MustCompile(`^evt_(?:[a-z]+_)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
 // Fingerprint reduces a secret to a non-reversible reference: a short SHA-256
 // prefix plus the last four characters. That is enough to correlate "the key
 // that was rotated" with "the key that was later used" without the record ever
@@ -158,6 +163,12 @@ func redactDetails(action Action, details map[string]any) map[string]any {
 		if kind == KindURL {
 			if s, isString := v.(string); isString {
 				v = sanitizeURL(s)
+			}
+		}
+		if kind == KindEventID {
+			if str, isString := v.(string); isString && eventIDPattern.MatchString(str) {
+				out[k] = str
+				continue
 			}
 		}
 		out[k] = scrubValue(v)

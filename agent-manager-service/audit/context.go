@@ -105,6 +105,11 @@ type RequestScope struct {
 	environment string
 	// details are set by a module with modkit.AuditDetail.
 	details map[string]any
+	// ouID is the organization of a caller a handler authenticated on a
+	// surface with no token (modkit.AuditInternalCaller).
+	ouID string
+	// agentName is the agent the request's path names (AnnotateAgent).
+	agentName string
 }
 
 // scopeActor is a principal named by the handler after it authenticated the
@@ -184,6 +189,44 @@ func IdentifyActor(ctx context.Context, actorType ActorType, id, authMethod stri
 	scope.actor = scopeActor{typ: actorType, id: id, authMethod: authMethod}
 }
 
+// identifyOrg names the organization of a caller a handler authenticated on
+// a surface that carries no token and has no org middleware (the internal
+// gateway server). Without it, every record of an authenticated gateway's call
+// carried no organization, and the organization's audit query never returned
+// them. An explicit audit.Org option still wins.
+func (s *RequestScope) identifyOrg(ouID string) {
+	if s == nil || ouID == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ouID = ouID
+}
+
+// org returns the organization named by identifyOrg, or "".
+func (s *RequestScope) org() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ouID
+}
+
+// AnnotateAgent names the agent a request concerns, so its records, the
+// envelope and any semantic one, can be found by agent. The audit middleware
+// calls it with the agent a route's path names; an explicit audit.Agent option
+// wins. Outside a request it is a no-op.
+func AnnotateAgent(ctx context.Context, name string) {
+	scope := scopeFrom(ctx)
+	if scope == nil || name == "" {
+		return
+	}
+	scope.mu.Lock()
+	defer scope.mu.Unlock()
+	scope.agentName = name
+}
+
 // Actor returns the principal named by IdentifyActor. The id is "" when none
 // was named.
 func (s *RequestScope) Actor() (actorType ActorType, id, authMethod string) {
@@ -254,6 +297,9 @@ func (s *RequestScope) applyTo(e *Event) {
 	if e.Environment == "" {
 		e.Environment = s.environment
 	}
+	if e.AgentName == "" {
+		e.AgentName = s.agentName
+	}
 	for k, v := range s.details {
 		if _, set := e.Details[k]; !set {
 			Detail(k, v)(e)
@@ -292,6 +338,7 @@ func (s *RequestScope) AuditResource(kind, id, name string) {
 func (s *RequestScope) AuditInternalCaller(ctx context.Context, c modkit.InternalCaller) {
 	if c.Refused == "" {
 		IdentifyActor(ctx, ActorType(c.Kind), c.ID, c.AuthMethod)
+		s.identifyOrg(c.OrgID)
 		return
 	}
 	src, _ := SourceFromContext(ctx)

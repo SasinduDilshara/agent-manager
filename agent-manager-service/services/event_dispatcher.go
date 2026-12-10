@@ -29,6 +29,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
@@ -292,7 +293,15 @@ func (d *eventDispatcher) handleDelivery(ctx context.Context, msg events.Message
 	delivery, err := d.repo.GetDelivery(ctx, destinationID, e.ID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			_ = msg.Drop() // the destination was deleted, and its log with it
+			// The destination was deleted, and its delivery log with it: the
+			// event is never sent, and only the trail can still say so. A
+			// missing row alone is not enough: a pruned row, or a redelivered
+			// job that was already delivered, has none either, so the record is
+			// written only when the destination itself is gone.
+			if e.OrgID != "" && d.destinationGone(ctx, e.OrgID, destinationID) {
+				recordDeliveryOfDeletedDestination(ctx, e, destinationID)
+			}
+			_ = msg.Drop()
 			return
 		}
 		log.Error("Failed to load event delivery; will retry", "error", err)
@@ -308,6 +317,11 @@ func (d *eventDispatcher) handleDelivery(ctx context.Context, msg events.Message
 	dest, err := d.repo.GetDestination(ctx, delivery.OUID, destinationID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
+			// The destination was deleted after its delivery row was read: the
+			// event is never sent again, and only the trail says so. The row's
+			// attempts and subscriptions are known; the destination only by id.
+			recordEventDeliveryEnd(ctx, delivery, &models.EventDestination{ID: destinationID},
+				models.EventDeliverySkipped, delivery.Attempts, 0, eventSkipDestinationDeleted)
 			_ = msg.Drop()
 			return
 		}
@@ -329,6 +343,7 @@ func (d *eventDispatcher) handleDelivery(ctx context.Context, msg events.Message
 			_ = msg.Retry(eventFanoutRetryDelay)
 			return
 		}
+		recordEventDeliveryEnd(ctx, delivery, dest, models.EventDeliverySkipped, delivery.Attempts, 0, eventSkipUnsubscribed)
 		_ = msg.Drop()
 		return
 	}
@@ -340,6 +355,7 @@ func (d *eventDispatcher) handleDelivery(ctx context.Context, msg events.Message
 					_ = msg.Retry(eventFanoutRetryDelay)
 					return
 				}
+				recordEventDelivery(ctx, delivery, dest, models.EventDeliveryFailed, delivery.Attempts, 0)
 				log.Error("Cannot deliver to event destination", "error", err)
 				_ = msg.Drop()
 				return
@@ -355,6 +371,7 @@ func (d *eventDispatcher) handleDelivery(ctx context.Context, msg events.Message
 			_ = msg.Retry(eventFanoutRetryDelay)
 			return
 		}
+		recordEventDelivery(ctx, delivery, dest, models.EventDeliveryFailed, delivery.Attempts, 0)
 		log.Error("Cannot deliver to event destination", "error", err)
 		_ = msg.Drop()
 		return
@@ -390,6 +407,7 @@ func (d *eventDispatcher) handleDelivery(ctx context.Context, msg events.Message
 			// pages people twice; a log row left pending is the lesser harm.
 			log.Error("Event delivered but its outcome could not be recorded", "error", err)
 		}
+		recordEventDelivery(ctx, delivery, dest, models.EventDeliveryDelivered, attempt, res.StatusCode)
 		_ = msg.Ack()
 		return
 	}
@@ -399,6 +417,7 @@ func (d *eventDispatcher) handleDelivery(ctx context.Context, msg events.Message
 			return
 		}
 		log.Warn("Event delivery failed", "kind", dest.Kind, "attempts", attempt, "error", res.Err)
+		recordEventDelivery(ctx, delivery, dest, models.EventDeliveryFailed, attempt, res.StatusCode)
 		_ = msg.Drop()
 		return
 	}
@@ -469,6 +488,148 @@ func eventBackoff(attempt int) time.Duration {
 	return eventRetryBackoff[attempt-1]
 }
 
+// systemActorEventDispatcher is the audit actor of event deliveries.
+const systemActorEventDispatcher = "system:event-dispatcher"
+
+// Why a delivery ended without being sent (the "reason" detail).
+const (
+	// No active subscription wants the event any more.
+	eventSkipUnsubscribed = "unsubscribed"
+	// The destination was deleted before the event was sent.
+	eventSkipDestinationDeleted = "destination-deleted"
+	// Not a skip: the delivery's job was lost, and prune failed it.
+	eventDeliveryLost = "lost"
+)
+
+// destinationGone reports whether the destination no longer exists. A lookup
+// error is not proof it is gone, so it reports false.
+func (d *eventDispatcher) destinationGone(ctx context.Context, ouID string, id uuid.UUID) bool {
+	_, err := d.repo.GetDestination(ctx, ouID, id)
+	return errors.Is(err, gorm.ErrRecordNotFound)
+}
+
+// recordEventDelivery records the end of a delivery: the event left the
+// platform for dest, or every attempt failed. Only identifiers, the event
+// type and counts are recorded; the body, the destination's URL and its error
+// text are not.
+func recordEventDelivery(
+	ctx context.Context, delivery *models.EventDelivery, dest *models.EventDestination,
+	status string, attempts, statusCode int,
+) {
+	recordEventDeliveryEnd(ctx, delivery, dest, status, attempts, statusCode, "")
+}
+
+// recordEventDeliveryEnd is recordEventDelivery with the reason a delivery
+// ended without being sent: skipped, or lost. dest may hold only its id (a
+// deleted destination).
+func recordEventDeliveryEnd(
+	ctx context.Context, delivery *models.EventDelivery, dest *models.EventDestination,
+	status string, attempts, statusCode int, reason string,
+) {
+	opts := []audit.Option{
+		audit.Org(delivery.OUID),
+		audit.ResourceNamed(audit.ResourceEventDestination, dest.ID.String(), dest.Name),
+		audit.Actor(audit.ActorSystem, systemActorEventDispatcher, ""),
+		audit.SurfaceOpt(audit.SurfaceSystem),
+		audit.Detail("eventId", delivery.EventID),
+		audit.Detail("eventType", delivery.EventType),
+		audit.Detail("eventScope", delivery.EventScope),
+		audit.Detail("status", status),
+		audit.Detail("attempts", attempts),
+		audit.Detail("subscriptions", len(delivery.SubscriptionIDs)),
+	}
+	// A deleted destination is known only by its id.
+	if dest.Kind != "" {
+		opts = append(opts, audit.Detail("destinationKind", dest.Kind))
+	}
+	// A skipped delivery sends nothing, so it has no reply status, and a lost
+	// one has one only if an attempt got a reply.
+	if status != models.EventDeliverySkipped && (reason != eventDeliveryLost || statusCode != 0) {
+		opts = append(opts, audit.Detail("statusCode", statusCode))
+	}
+	if delivery.ProjectName != "" {
+		opts = append(opts, audit.Project(delivery.ProjectName))
+	}
+	if delivery.AgentName != "" {
+		opts = append(opts, audit.Agent(delivery.AgentName))
+	}
+	if delivery.Environment != "" {
+		opts = append(opts, audit.Environment(delivery.Environment))
+	}
+	if reason != "" {
+		opts = append(opts, audit.Detail("reason", reason))
+	}
+	if status != models.EventDeliveryDelivered {
+		opts = append(opts, audit.OutcomeOpt(audit.OutcomeFailure))
+	}
+	audit.Record(ctx, audit.ActionSystemEventDelivery, opts...)
+}
+
+// recordDeliveryOfDeletedDestination records a queued delivery whose
+// destination was deleted, and its delivery row with it. Only what the event
+// says is known: the attempts made, the subscriptions it was for and the
+// destination's name and kind went with the row, so they are left out rather
+// than recorded as zero.
+func recordDeliveryOfDeletedDestination(ctx context.Context, e events.Event, destinationID uuid.UUID) {
+	opts := []audit.Option{
+		audit.Org(e.OrgID),
+		audit.ResourceNamed(audit.ResourceEventDestination, destinationID.String(), ""),
+		audit.Actor(audit.ActorSystem, systemActorEventDispatcher, ""),
+		audit.SurfaceOpt(audit.SurfaceSystem),
+		audit.Detail("eventId", e.ID),
+		audit.Detail("eventType", e.Name()),
+		audit.Detail("eventScope", string(e.Scope)),
+		audit.Detail("status", models.EventDeliverySkipped),
+		audit.Detail("reason", eventSkipDestinationDeleted),
+		audit.OutcomeOpt(audit.OutcomeFailure),
+	}
+	if e.Project != "" {
+		opts = append(opts, audit.Project(e.Project))
+	}
+	if e.Agent != "" {
+		opts = append(opts, audit.Agent(e.Agent))
+	}
+	if e.Environment != "" {
+		opts = append(opts, audit.Environment(e.Environment))
+	}
+	audit.Record(ctx, audit.ActionSystemEventDelivery, opts...)
+}
+
+// recordLostDeliveries records the end of each delivery prune failed because
+// its job was lost: without it the trail never shows how those ended. The
+// destinations are read for their names and kinds, one query per org; one that
+// cannot be read, or is gone, is known by its id alone.
+func (d *eventDispatcher) recordLostDeliveries(ctx context.Context, lost []models.EventDelivery) {
+	byOrg := map[string][]uuid.UUID{}
+	for _, delivery := range lost {
+		byOrg[delivery.OUID] = append(byOrg[delivery.OUID], delivery.DestinationID)
+	}
+	known := map[uuid.UUID]*models.EventDestination{}
+	for ouID, ids := range byOrg {
+		dests, err := d.repo.DestinationsByID(ctx, ouID, ids)
+		if err != nil {
+			d.logger.Warn("Could not read the destinations of lost event deliveries", "ouID", ouID, "error", err)
+			continue
+		}
+		for i := range dests {
+			known[dests[i].ID] = &dests[i]
+		}
+	}
+	for i := range lost {
+		delivery := &lost[i]
+		dest := known[delivery.DestinationID]
+		if dest == nil {
+			dest = &models.EventDestination{ID: delivery.DestinationID}
+		}
+		statusCode := 0
+		if delivery.ResponseCode != nil {
+			statusCode = *delivery.ResponseCode
+		}
+		recordEventDeliveryEnd(ctx, delivery, dest, models.EventDeliveryFailed, delivery.Attempts, statusCode,
+			eventDeliveryLost)
+	}
+}
+
 func (d *eventDispatcher) record(
 	ctx context.Context, delivery *models.EventDelivery, status string,
 	attempts int, code *int, lastErr string, deliveredAt *time.Time,
@@ -507,10 +668,11 @@ func (d *eventDispatcher) pruneLoop(ctx context.Context) {
 // prune fails deliveries whose jobs were lost, so the log does not show
 // them in progress until they age out, and deletes history past retention.
 func (d *eventDispatcher) prune(ctx context.Context) {
-	if n, err := d.repo.FailStaleDeliveries(ctx, d.now().Add(-eventDeliveryLostAfter), eventDeliveryLostError); err != nil {
+	if lost, err := d.repo.FailStaleDeliveries(ctx, d.now().Add(-eventDeliveryLostAfter), eventDeliveryLostError); err != nil {
 		d.logger.Error("Failed to fail lost event deliveries", "error", err)
-	} else if n > 0 {
-		d.logger.Warn("Failed event deliveries whose jobs were lost", "count", n)
+	} else if len(lost) > 0 {
+		d.logger.Warn("Failed event deliveries whose jobs were lost", "count", len(lost))
+		d.recordLostDeliveries(ctx, lost)
 	}
 	days := max(d.cfg.DeliveryRetentionDays, 1)
 	cutoff := d.now().Add(-time.Duration(days) * 24 * time.Hour)

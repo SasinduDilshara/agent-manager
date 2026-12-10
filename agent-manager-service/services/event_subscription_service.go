@@ -348,7 +348,8 @@ func (s *eventSubscriptionService) Create(
 		Enabled:       in.Enabled,
 		CreatedBy:     audit.BuildEvent(ctx, audit.ActionEventSubscriptionCreate).ActorID,
 	}
-	attempt, err := audit.Begin(ctx, audit.ActionEventSubscriptionCreate, subscriptionAuditOpts(t, sub)...)
+	// BeginCreate: the id is generated here, and recorded only once stored.
+	attempt, err := audit.BeginCreate(ctx, audit.ActionEventSubscriptionCreate, subscriptionAuditOpts(t, sub)...)
 	if err != nil {
 		return nil, err
 	}

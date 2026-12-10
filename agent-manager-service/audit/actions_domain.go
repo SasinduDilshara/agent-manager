@@ -60,6 +60,9 @@ const (
 	ActionEventDestinationDelete       Action = "event-destination:delete"
 	ActionEventDestinationRotateSecret Action = "event-destination:rotate-secret"
 	ActionEventDestinationTest         Action = "event-destination:test"
+	// ActionSystemEventDelivery is the end of an event's delivery to a
+	// destination: delivered, failed, or skipped.
+	ActionSystemEventDelivery Action = "system:event-delivery"
 
 	// An event subscription decides which events are sent to a destination.
 	ActionEventSubscriptionCreate Action = "event-subscription:create"
@@ -224,7 +227,29 @@ func init() {
 	// A test send changes nothing, but it does send a request to the
 	// configured destination, so it is recorded above info.
 	Register(ActionEventDestinationTest, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionEventDestinationTest, nil)
+	RegisterDetailSchema(ActionEventDestinationTest, map[string]FieldKind{
+		"kind":         KindEnum,
+		"destination":  KindURL,
+		"availability": KindEnum,
+		"projects":     KindNameList,
+		"delivered":    KindFlag,
+		"statusCode":   KindCount,
+	})
+	// A delivery is recorded by destination, event and attempts. The event's
+	// body, the destination's URL and the destination's error text never
+	// reach the record: a URL path or a reply can carry a credential.
+	Register(ActionSystemEventDelivery, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionSystemEventDelivery, map[string]FieldKind{
+		"destinationKind": KindEnum,
+		"eventId":         KindEventID,
+		"eventType":       KindName,
+		"eventScope":      KindEnum,
+		"status":          KindEnum,
+		"reason":          KindEnum,
+		"attempts":        KindCount,
+		"statusCode":      KindCount,
+		"subscriptions":   KindCount,
+	})
 
 	// A subscription holds no credential, but it decides which event data
 	// reaches a destination outside the platform.

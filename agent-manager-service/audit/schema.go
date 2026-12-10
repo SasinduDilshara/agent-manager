@@ -45,6 +45,11 @@ const (
 	// credential in its own syntax — userinfo, or a token in the query — so
 	// this kind is enforced rather than descriptive: see sanitizeURL.
 	KindURL FieldKind = "url"
+	// KindEventID is a platform event id ("evt_<uuid>"). It is long enough for
+	// the high-entropy mask, which would erase the one key that ties a record
+	// to its event; a value of exactly that shape is kept, anything else is
+	// scrubbed as usual (see redactDetails).
+	KindEventID FieldKind = "event-id"
 )
 
 // baseFields are permitted on every action. They describe the request rather

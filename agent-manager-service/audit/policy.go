@@ -57,8 +57,9 @@ type RouteMeta struct {
 	// the request when it cannot be written (modkit.AuditFailClosed).
 	FailClosed bool
 	// ScopeFromPath names the record's project and environment from the
-	// request's path and query, for module routes, whose handlers name only
-	// what they acted on.
+	// request's path and query: a module route's handlers name only what they
+	// acted on, and a core route's envelope, which no handler writes, names
+	// nothing else.
 	ScopeFromPath bool
 }
 
@@ -89,6 +90,9 @@ func NewRouteMetaForSurface(pattern string, params []string, perms []rbac.Permis
 		Audited:  shouldAudit(method, path),
 		Surface:  surface,
 		Coalesce: coalesceWindows[path],
+		// Names the project and environment an envelope record's request
+		// was for, which on a core route only the path and query name.
+		ScopeFromPath: true,
 	}
 	if !meta.Audited {
 		return meta

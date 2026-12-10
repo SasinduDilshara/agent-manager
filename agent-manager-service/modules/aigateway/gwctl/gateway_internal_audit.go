@@ -74,7 +74,9 @@ func (c *gatewayInternalController) authenticateGateway(
 	// Name the caller now that it is known. The coverage envelope is emitted
 	// after the handler returns and coalesces per caller; until this point the
 	// request carries only an address, which cannot tell two gateways apart.
-	modkit.AuditInternalCaller(r.Context(), modkit.InternalCaller{Kind: gwaudit.ResourceGateway, ID: gatewayID, AuthMethod: "api-key"})
+	modkit.AuditInternalCaller(r.Context(), modkit.InternalCaller{
+		Kind: gwaudit.ResourceGateway, ID: gatewayID, OrgID: gateway.OUID, AuthMethod: "api-key",
+	})
 
 	return gatewayIdentity{ID: gatewayID, OUID: gateway.OUID}, true
 }

@@ -132,7 +132,7 @@ A module's actions carry its namespace, the module name in snake_case. Every mod
 
 ### Severity 4 — the events worth alerting on
 
-`authz:org-override`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `authn:login`, `role:*`, `group:*`, `user:*`, `agent-identity:*`, `agent-token:mint`, `workload-credential:*`, `workload-token:exchange`, `event-destination:create` / `:update` / `:delete` / `:rotate-secret`, `ai_gateway:api_key:create` / `:rotate` / `:revoke`, `ai_gateway:gateway_token:rotate` / `:revoke`, `ai_gateway:agent:set_a2a_proxy` / `:remove_a2a_proxy`, `ai_gateway:agent_identity:*`, `ai_gateway:scope:*`, and `ai_gateway:gateway:set_identity_provider` / `:remove_identity_provider` (changing which issuer a gateway trusts changes who can mint tokens it accepts). `ai_gateway:api_key:issue_test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
+`authz:org-override`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `authn:login`, `role:*`, `group:*`, `user:*`, `agent-identity:*`, `agent-token:mint`, `workload-credential:*`, `workload-token:exchange`, `event-destination:create` / `:update` / `:delete` / `:rotate-secret`, `ai_gateway:api_key:create` / `:rotate` / `:revoke`, `ai_gateway:gateway_token:rotate` / `:revoke`, `ai_gateway:agent:set_a2a_proxy` / `:remove_a2a_proxy`, `ai_gateway:agent_identity:*`, `ai_gateway:agent_identity_role:*`, `ai_gateway:agent_identity_group:*`, `ai_gateway:scope:*`, and `ai_gateway:gateway:set_identity_provider` / `:remove_identity_provider` (changing which issuer a gateway trusts changes who can mint tokens it accepts). `ai_gateway:api_key:issue_test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
 
 ## What is never recorded
 
@@ -425,6 +425,12 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 52 the module's
 | `ai_gateway:agent_identity:remove_group_member` | credential | 4 critical | — |
 | `ai_gateway:agent_identity:unassign_role` | credential | 4 critical | — |
 | `ai_gateway:agent_identity:update` | credential | 4 critical | — |
+| `ai_gateway:agent_identity_group:create` | identity | 4 critical | — |
+| `ai_gateway:agent_identity_group:delete` | identity | 4 critical | — |
+| `ai_gateway:agent_identity_group:update` | identity | 4 critical | — |
+| `ai_gateway:agent_identity_role:create` | identity | 4 critical | — |
+| `ai_gateway:agent_identity_role:delete` | identity | 4 critical | — |
+| `ai_gateway:agent_identity_role:update` | identity | 4 critical | — |
 | `ai_gateway:agent:refresh_a2a_proxy` | config | 1 info | — |
 | `ai_gateway:agent:refresh_card` | config | 1 info | — |
 | `ai_gateway:agent:remove_a2a_proxy` | credential | 4 critical | — |

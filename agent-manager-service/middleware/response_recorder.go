@@ -36,6 +36,11 @@ type responseRecorder struct {
 	status  int
 	written bool
 	bytes   int64
+	// head keeps the first captureLimit bytes of the body when captureLimit is
+	// set, so the audit envelope can name the object a create returned. Only
+	// the identifier fields are ever read from it (see envelopeResource).
+	head         []byte
+	captureLimit int
 }
 
 func newResponseRecorder(w http.ResponseWriter) *responseRecorder {
@@ -58,7 +63,20 @@ func (r *responseRecorder) Write(b []byte) (int, error) {
 	}
 	n, err := r.ResponseWriter.Write(b)
 	r.bytes += int64(n)
+	if room := r.captureLimit - len(r.head); room > 0 && n > 0 {
+		r.head = append(r.head, b[:min(n, room)]...)
+	}
 	return n, err
+}
+
+// body returns the captured head of the response body, or nil when capture was
+// off or the body did not fit in it. A truncated body is not valid JSON, so it
+// is reported as absent rather than half-parsed.
+func (r *responseRecorder) body() []byte {
+	if r.captureLimit == 0 || r.bytes > int64(r.captureLimit) {
+		return nil
+	}
+	return r.head
 }
 
 // Hijack hands the connection over, as for a WebSocket upgrade, and records

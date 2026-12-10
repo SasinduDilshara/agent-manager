@@ -58,6 +58,15 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "agent_identity:remove_group_member", Class: "credential", Severity: "critical", Description: "Remove group member (agent identities)"},
 	{Name: "agent_identity:unassign_role", Class: "credential", Severity: "critical", Description: "Unassign role (agent identities)"},
 	{Name: "agent_identity:update", Class: "credential", Severity: "critical", Description: "Update (agent identities)"},
+	// Roles and groups of agent identities are privileges, not an agent's
+	// credential: recorded as identity changes, so a create's record names
+	// the role or group it made.
+	{Name: "agent_identity_group:create", Class: "identity", Severity: "critical", Description: "Create (agent identity groups)"},
+	{Name: "agent_identity_group:delete", Class: "identity", Severity: "critical", Description: "Delete (agent identity groups)"},
+	{Name: "agent_identity_group:update", Class: "identity", Severity: "critical", Description: "Update (agent identity groups)"},
+	{Name: "agent_identity_role:create", Class: "identity", Severity: "critical", Description: "Create (agent identity roles)"},
+	{Name: "agent_identity_role:delete", Class: "identity", Severity: "critical", Description: "Delete (agent identity roles)"},
+	{Name: "agent_identity_role:update", Class: "identity", Severity: "critical", Description: "Update (agent identity roles)"},
 	{Name: "agent:refresh_a2a_proxy", Class: "config", Severity: "info", Description: "Refresh a2a proxy (agents)"},
 	{Name: "agent:refresh_card", Class: "config", Severity: "info", Description: "Refresh card (agents)"},
 	{Name: "agent:remove_a2a_proxy", Class: "credential", Severity: "critical", Description: "Remove a2a proxy (agents)"},

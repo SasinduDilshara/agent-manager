@@ -18,9 +18,13 @@ package middleware
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
@@ -48,6 +52,10 @@ func WithAudit(recorder audit.Recorder, meta audit.RouteMeta) func(http.HandlerF
 		return func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			rec := newResponseRecorder(w)
+			if captureWriteResponse(meta) {
+				rec.captureLimit = envelopeCaptureLimit
+			}
+			params := pathParamValues(r, meta.Params)
 
 			ctx := audit.WithRecorder(r.Context(), recorder)
 			ctx = audit.WithSource(ctx, audit.Source{
@@ -63,6 +71,9 @@ func WithAudit(recorder audit.Recorder, meta audit.RouteMeta) func(http.HandlerF
 				RequiredPermission: audit.ScopesOf(meta.Perms),
 			})
 			ctx, scope := audit.NewRequestScope(ctx)
+			// The agent a route's path names is what every record of the
+			// request is about, so they can be found by agent.
+			audit.AnnotateAgent(ctx, r.PathValue(utils.PathParamAgentName))
 			var scopeOpts []audit.Option
 			if meta.ScopeFromPath {
 				scopeOpts = pathScope(r)
@@ -90,7 +101,7 @@ func WithAudit(recorder audit.Recorder, meta audit.RouteMeta) func(http.HandlerF
 					rec.setStatus(http.StatusInternalServerError)
 				}
 
-				emitEnvelope(ctx, recorder, meta, rec, scope, start, attempt, scopeOpts)
+				emitEnvelope(ctx, recorder, meta, rec, scope, start, attempt, scopeOpts, params)
 
 				if panicked != nil {
 					panic(panicked)
@@ -138,16 +149,21 @@ func emitEnvelope(
 	start time.Time,
 	attempt *audit.Attempt,
 	scopeOpts []audit.Option,
+	params []pathParam,
 ) {
 	opts := append([]audit.Option{
 		audit.Status(rec.Status()),
 		audit.RequiredPermissions(meta.Perms...),
 		audit.Detail("envelope", true),
 	}, scopeOpts...)
+	if len(params) > 0 {
+		opts = append(opts, audit.Detail("pathParams", formatPathParams(params)))
+	}
 	if attempt != nil {
 		// A fail-closed route's record completes its intent record whatever
 		// else the request recorded.
 		e := audit.BuildEvent(ctx, meta.Action, append(opts, audit.Detail("attemptEventId", attempt.EventID()))...)
+		nameEnvelopeResource(&e, meta, params, rec)
 		e.DurationMs = time.Since(start).Milliseconds()
 		recorder.Record(ctx, e)
 		return
@@ -157,8 +173,11 @@ func emitEnvelope(
 	}
 	// Routes a machine polls on a timer record once per caller per window.
 	// Without this the gateway bulk-sync endpoints alone would produce millions
-	// of near-identical records and bury everything else.
-	if meta.Coalesce > 0 && !routeCoalescer.allow(meta.Pattern+"|"+sourceKeyOf(ctx, scope), meta.Coalesce) {
+	// of near-identical records and bury everything else. Keyed by status
+	// class too, so a failure is not hidden by a success of the same caller
+	// earlier in the window (nor a success by a failure).
+	if meta.Coalesce > 0 && !routeCoalescer.allow(
+		meta.Pattern+"|"+sourceKeyOf(ctx, scope)+"|"+strconv.Itoa(rec.Status()/100), meta.Coalesce) {
 		return
 	}
 	// A semantic emit already recorded what happened. Keep the envelope for
@@ -169,8 +188,220 @@ func emitEnvelope(
 	}
 
 	e := audit.BuildEvent(ctx, meta.Action, opts...)
+	nameEnvelopeResource(&e, meta, params, rec)
 	e.DurationMs = time.Since(start).Milliseconds()
 	recorder.Record(ctx, e)
+}
+
+// nameEnvelopeResource names what an envelope record's request acted on when
+// no handler did: a handler's annotation (applied by BuildEvent) knows the
+// object better than the route does, so the derived resource only fills a
+// record that names none.
+func nameEnvelopeResource(e *audit.Event, meta audit.RouteMeta, params []pathParam, rec *responseRecorder) {
+	if e.ResourceType == "" && e.ResourceID == "" && e.ResourceName == "" {
+		e.ResourceType, e.ResourceID, e.ResourceName = envelopeResource(meta, params, rec)
+	}
+}
+
+// envelopeCaptureLimit bounds how much of a write's response body is kept for
+// envelopeResource. Created objects are small; a larger body is not parsed.
+const envelopeCaptureLimit = 64 << 10
+
+// captureWriteResponse reports whether a route's response body is kept for the
+// envelope: only a create's, which is the only response envelopeResource reads,
+// and never a credential action's (a minted key or secret carries no id worth
+// the copy). The audited reads, which return credential material, never are.
+func captureWriteResponse(meta audit.RouteMeta) bool {
+	_, verb := actionParts(meta.Action)
+	return meta.Method == http.MethodPost && verb == "create" && meta.Action.Class() != audit.ClassCredential
+}
+
+// actionParts splits an action into its resource and verb: "llm_provider" and
+// "create" of "llm_provider:create", and of a module's namespaced
+// "ai_gateway:llm_provider:create".
+func actionParts(action audit.Action) (resource, verb string) {
+	parts := strings.Split(string(action), ":")
+	if len(parts) < 2 {
+		return "", ""
+	}
+	return parts[len(parts)-2], parts[len(parts)-1]
+}
+
+// pathParam is one path parameter of the request, by its pattern name.
+type pathParam struct {
+	name, value string
+}
+
+// pathParamValues returns the request's path parameters in pattern order,
+// without the organization, which every record already carries.
+func pathParamValues(r *http.Request, names []string) []pathParam {
+	out := make([]pathParam, 0, len(names))
+	for _, n := range names {
+		if n == "orgName" {
+			continue
+		}
+		if v := r.PathValue(n); v != "" {
+			out = append(out, pathParam{name: n, value: v})
+		}
+	}
+	return out
+}
+
+func formatPathParams(params []pathParam) []string {
+	out := make([]string, len(params))
+	for i, p := range params {
+		out[i] = p.name + "=" + p.value
+	}
+	return out
+}
+
+// envelopeResource names what a request acted on, for an envelope record that
+// no handler annotated. The type is the action's resource ("llm_provider" of
+// "llm_provider:create"), the vocabulary the semantic records use, and the id
+// must name an object of that type, or the record names none:
+//   - the last path parameter that identifies the action's resource
+//     (pathParamNamesResource; a bare {id} by the collection before it, see
+//     bareIDNoun), which for a route on a child of it is the parent's own id
+//     only when the action is about the parent;
+//   - for a create that succeeded, the object the response returned, when no
+//     path parameter identified it (the created object is the action's own):
+//     its uuid or id, or, when it has neither, its name or handle, as an
+//     object keyed by its name (a project, an agent) returns. A response id is
+//     masked like a path id.
+//
+// Anything else names no resource; pathParams gives the context. Only the
+// identifier fields are read from a response, and only a create's.
+func envelopeResource(meta audit.RouteMeta, params []pathParam, rec *responseRecorder) (kind, id, name string) {
+	kind, verb := actionParts(meta.Action)
+	if kind == "" {
+		return "", "", ""
+	}
+	for i := len(params) - 1; i >= 0; i-- {
+		if pathParamNamesResource(bareIDNoun(meta.Path, params[i].name), kind) {
+			id = audit.MaskSecretShaped(params[i].value)
+			break
+		}
+	}
+	if verb == "create" && rec.Status() >= http.StatusOK && rec.Status() < http.StatusMultipleChoices {
+		rid, rname := responseIdentity(rec.body())
+		switch {
+		case id != "":
+			if id == rid && rname != "" && rname != rid {
+				name = rname
+			}
+		case rid != "":
+			// Masked as a path id is, so the object's later records match.
+			id = audit.MaskSecretShaped(rid)
+			if rname != "" && rname != rid {
+				name = rname
+			}
+		case rname != "":
+			// An object keyed by its name (a project, an agent) returns no id.
+			id = audit.MaskSecretShaped(rname)
+		}
+	}
+	if id == "" {
+		return "", "", ""
+	}
+	return kind, id, name
+}
+
+// bareIDNoun returns what a parameter named just "id" stands for: the head noun
+// of the collection segment before it ("proxy" of ".../llm-proxies/{id}"). A
+// bare id has no noun of its own to match the action's resource against. Any
+// other parameter is returned as it is.
+func bareIDNoun(path, param string) string {
+	if param != "id" {
+		return param
+	}
+	i := strings.Index(path, "/{id}")
+	if i <= 0 {
+		return param
+	}
+	seg := path[strings.LastIndex(path[:i], "/")+1 : i]
+	if b, ok := strings.CutSuffix(seg, "ies"); ok {
+		seg = b + "y"
+	} else {
+		seg = strings.TrimSuffix(seg, "s")
+	}
+	if j := strings.LastIndexAny(seg, "-_"); j >= 0 {
+		seg = seg[j+1:]
+	}
+	if seg == "" || strings.HasPrefix(seg, "{") {
+		return param
+	}
+	return seg
+}
+
+// pathParamAliases maps a parameter's base name to the resource segment it
+// stands for where the two are spelled differently in this API.
+var pathParamAliases = map[string]string{
+	"proj": "project",
+	"env":  "environment",
+}
+
+// pathParamNamesResource reports whether a path parameter identifies an object
+// of the resource type: its name without the identifier suffix, and of a
+// camelCase name its last word ("agentName", "gatewayId", "mcpServerId" give
+// "agent", "gateway", "server"), is the type's head noun, its last word
+// ("server" of "mcp_server", "destination" of "event-destination"). Only the
+// head noun: the earlier words name a parent ("agent" of "agent_identity"),
+// whose id is not the action's object.
+func pathParamNamesResource(param, resourceType string) bool {
+	base := param
+	for _, suffix := range []string{"Name", "Id", "ID", "Handle", "Tag", "Action", "UUID", "Uuid"} {
+		if b, ok := strings.CutSuffix(base, suffix); ok && b != "" {
+			base = b
+			break
+		}
+	}
+	// The last word of a camelCase name.
+	for i := len(base) - 1; i > 0; i-- {
+		if unicode.IsUpper(rune(base[i])) {
+			base = base[i:]
+			break
+		}
+	}
+	base = strings.ToLower(base)
+	head := resourceType
+	if i := strings.LastIndexAny(resourceType, "-_"); i >= 0 {
+		head = resourceType[i+1:]
+	}
+	return head == base || head == pathParamAliases[base]
+}
+
+// responseIdentity reads the identifier and name of a JSON object response:
+// uuid, else id; name, else handle, else the id when the uuid was the identifier
+// (an object that answers with both, and whose id is the handle people know).
+func responseIdentity(body []byte) (id, name string) {
+	if len(body) == 0 {
+		return "", ""
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(body, &obj) != nil {
+		return "", ""
+	}
+	str := func(key string) string {
+		var s string
+		if raw, ok := obj[key]; ok && json.Unmarshal(raw, &s) == nil {
+			return strings.TrimSpace(s)
+		}
+		return ""
+	}
+	uuidVal, idVal := str("uuid"), str("id")
+	id = uuidVal
+	if id == "" {
+		id = idVal
+	}
+	for _, k := range []string{"name", "handle"} {
+		if name = str(k); name != "" {
+			break
+		}
+	}
+	if name == "" && uuidVal != "" && idVal != "" {
+		name = idVal
+	}
+	return id, name
 }
 
 // pathScope names the project and environment a module route acts on from

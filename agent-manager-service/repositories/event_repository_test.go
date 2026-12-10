@@ -235,9 +235,12 @@ func TestEventDeliveryFailStaleDeliveries(t *testing.T) {
 	sending := queue(models.EventDeliveryPending, old, &inFuture)
 	delivered := queue(models.EventDeliveryDelivered, old, nil)
 
-	n, err := repo.FailStaleDeliveries(ctx, time.Now().Add(-6*time.Hour), "job lost")
+	failed, err := repo.FailStaleDeliveries(ctx, time.Now().Add(-6*time.Hour), "job lost")
 	require.NoError(t, err)
-	assert.EqualValues(t, 1, n)
+	require.Len(t, failed, 1, "it returns exactly the deliveries it failed")
+	assert.Equal(t, lost, failed[0].EventID)
+	assert.Equal(t, models.EventDeliveryFailed, failed[0].Status)
+	assert.Equal(t, d.ID, failed[0].DestinationID)
 	for id, want := range map[string]string{
 		lost: models.EventDeliveryFailed, fresh: models.EventDeliveryPending,
 		sending: models.EventDeliveryPending, delivered: models.EventDeliveryDelivered,
