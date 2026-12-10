@@ -43,6 +43,10 @@ type Settings struct {
 	Failure              Failure
 	// AgentCORS is the CORS policy an agent's gateway route gets unless its settings say otherwise.
 	AgentCORS CORS
+	// TrafficLogFingerprintKey is the key gateways fingerprint API keys with in their traffic-log lines
+	// (traffic_logging.token_fingerprint_key), so a relayed line's API key is tied to its agent. Empty leaves
+	// API keys unresolved.
+	TrafficLogFingerprintKey string
 }
 
 // DefaultGateway registers one gateway at startup, so a bundled gateway connects with no manual step. An empty
@@ -133,7 +137,8 @@ func Load(get func(key string) string) (Settings, error) {
 			Token:             strings.TrimSpace(r.str("DEFAULT_GATEWAY_TOKEN", "")),
 			TokenFile:         r.str("DEFAULT_GATEWAY_TOKEN_FILE", ""),
 		},
-		A2ACardFetchDialAddr: r.str("A2A_CARD_FETCH_DIAL_ADDR", ""),
+		A2ACardFetchDialAddr:     r.str("A2A_CARD_FETCH_DIAL_ADDR", ""),
+		TrafficLogFingerprintKey: strings.TrimSpace(r.str("TRAFFIC_LOG_FINGERPRINT_KEY", "")),
 		ManifestCache: ManifestCache{
 			Backend: strings.TrimSpace(r.str("MANIFEST_CACHE_BACKEND", "memory")),
 			Redis: Redis{

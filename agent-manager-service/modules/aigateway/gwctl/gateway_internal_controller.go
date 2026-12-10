@@ -34,6 +34,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtraffic"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -55,6 +56,7 @@ type GatewayInternalController interface {
 	CheckArtifactsExist(w http.ResponseWriter, r *http.Request)
 	GetApplications(w http.ResponseWriter, r *http.Request)
 	PushGatewayManifest(w http.ResponseWriter, r *http.Request)
+	IngestTrafficLogs(w http.ResponseWriter, r *http.Request)
 }
 
 type gatewayInternalController struct {
@@ -64,6 +66,7 @@ type gatewayInternalController struct {
 	aiApplicationRepo      gwrepo.AIApplicationRepository
 	plans                  *gwsvc.SubscriptionPlans
 	subscriptionArtifacts  gwsvc.SubscriptionArtifacts
+	trafficRelay           *gwtraffic.Relay
 }
 
 // NewGatewayInternalController creates a new gateway internal controller
@@ -74,6 +77,7 @@ func NewGatewayInternalController(
 	aiApplicationRepo gwrepo.AIApplicationRepository,
 	plans *gwsvc.SubscriptionPlans,
 	subscriptionArtifacts gwsvc.SubscriptionArtifacts,
+	trafficRelay *gwtraffic.Relay,
 ) GatewayInternalController {
 	return &gatewayInternalController{
 		gatewayService:         gatewayService,
@@ -82,6 +86,7 @@ func NewGatewayInternalController(
 		aiApplicationRepo:      aiApplicationRepo,
 		plans:                  plans,
 		subscriptionArtifacts:  subscriptionArtifacts,
+		trafficRelay:           trafficRelay,
 	}
 }
 

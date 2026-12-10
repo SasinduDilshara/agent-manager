@@ -3,6 +3,8 @@
 package gwwire
 
 import (
+	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtraffic"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/websocket"
 )
@@ -42,6 +45,7 @@ var repositoryProviderSet = wire.NewSet(
 	gwrepo.NewAgentEnvConfigVariableRepository,
 	ProvideAIApplicationRepository,
 	gwrepo.NewMCPProxyScopeRepository,
+	gwrepo.NewTrafficAttributionRepo,
 )
 
 var serviceProviderSet = wire.NewSet(
@@ -82,6 +86,7 @@ var serviceProviderSet = wire.NewSet(
 	gwsvc.NewAgentConfigurationService,
 	gwsvc.NewAIApplicationService,
 	gwsvc.NewAgentGatewayService,
+	ProvideTrafficRelay,
 )
 
 var controllerProviderSet = wire.NewSet(
@@ -236,6 +241,37 @@ func ProvidePlatformGatewayService(
 
 func ProvideGatewayRepository(db *gorm.DB) gwrepo.GatewayRepository {
 	return gwrepo.NewGatewayRepo(db)
+}
+
+// ProvideTrafficRelay builds the relay that stores gateways' traffic-log lines in the audit trail, attributing each
+// call to an agent from the module's tables, the core's agents and the identity directory.
+func ProvideTrafficRelay(
+	repo gwrepo.TrafficAttributionRepository, gateways gwrepo.GatewayRepository, core modkit.CoreAPI,
+	identities *gwsvc.IdentityDirectory, settings gwconfig.Settings,
+) *gwtraffic.Relay {
+	environments := func(ctx context.Context, orgID, gatewayID string) ([]string, error) {
+		mappings, err := gateways.GetEnvironmentMappingsByGatewayID(gatewayID)
+		if err != nil {
+			return nil, fmt.Errorf("reading the gateway's environments: %w", err)
+		}
+		envs, err := core.ListEnvironments(ctx, orgID)
+		if err != nil {
+			return nil, fmt.Errorf("listing the organization's environments: %w", err)
+		}
+		names := make(map[string]string, len(envs))
+		for _, e := range envs {
+			names[e.ID] = e.Name
+		}
+		out := []string{}
+		for _, m := range mappings {
+			if name := names[m.EnvironmentUUID.String()]; name != "" {
+				out = append(out, name)
+			}
+		}
+		return out, nil
+	}
+	index := gwtraffic.NewIndexSource(repo, core, identities, settings.TrafficLogFingerprintKey)
+	return gwtraffic.NewRelay(index, environments)
 }
 
 func ProvideLLMProviderRepository(db *gorm.DB, core modkit.CoreAPI) gwrepo.LLMProviderRepository {

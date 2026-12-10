@@ -7,9 +7,8 @@
 package gwwire
 
 import (
-	"log/slog"
-	"time"
-
+	"context"
+	"fmt"
 	"github.com/google/wire"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
@@ -19,9 +18,12 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtraffic"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/websocket"
 	"gorm.io/gorm"
+	"log/slog"
+	"time"
 )
 
 // Injectors from wire.go:
@@ -100,7 +102,9 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	webSocketController := ProvideWebSocketController(manager, eventHub, platformGatewayService, deploymentAckHandler, settings)
 	gatewayInternalAPIService := gwsvc.NewGatewayInternalAPIService(db, llmProviderRepository, llmProxyRepository, deploymentRepository, artifactRepository, gatewayRepository, coreAPI, store, core)
 	subscriptionArtifacts := gwsvc.NewSubscriptionArtifacts(db)
-	gatewayInternalController := gwctl.NewGatewayInternalController(platformGatewayService, gatewayInternalAPIService, apiKeyRepository, aiApplicationRepository, subscriptionPlans, subscriptionArtifacts)
+	trafficAttributionRepository := gwrepo.NewTrafficAttributionRepo(db)
+	relay := ProvideTrafficRelay(trafficAttributionRepository, gatewayRepository, coreAPI, identityDirectory, settings)
+	gatewayInternalController := gwctl.NewGatewayInternalController(platformGatewayService, gatewayInternalAPIService, apiKeyRepository, aiApplicationRepository, subscriptionPlans, subscriptionArtifacts, relay)
 	catalogRepository := ProvideCatalogRepository(db)
 	catalogService := gwsvc.NewCatalogService(logger, catalogRepository, coreAPI)
 	catalogController := gwctl.NewCatalogController(catalogService)
@@ -147,6 +151,7 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 		SubscriptionPlans:            subscriptionPlans,
 		Permissions:                  permissions,
 		Secrets:                      store,
+		TrafficRelay:                 relay,
 	}
 	return gateway, nil
 }
@@ -162,11 +167,11 @@ var repositoryProviderSet = wire.NewSet(
 	ProvideA2AProxyRepository,
 	ProvideArtifactRepository,
 	ProvideCatalogRepository,
-	ProvideAPIKeyRepository, gwrepo.NewAgentConfigurationRepository, gwrepo.NewAgentConfigRepo, gwrepo.NewEnvAgentModelMappingRepository, gwrepo.NewEnvAgentMCPMappingRepository, gwrepo.NewAgentEnvConfigVariableRepository, ProvideAIApplicationRepository, gwrepo.NewMCPProxyScopeRepository,
+	ProvideAPIKeyRepository, gwrepo.NewAgentConfigurationRepository, gwrepo.NewAgentConfigRepo, gwrepo.NewEnvAgentModelMappingRepository, gwrepo.NewEnvAgentMCPMappingRepository, gwrepo.NewAgentEnvConfigVariableRepository, ProvideAIApplicationRepository, gwrepo.NewMCPProxyScopeRepository, gwrepo.NewTrafficAttributionRepo,
 )
 
 var serviceProviderSet = wire.NewSet(gwsvc.NewA2ACardFetcher, gwsvc.NewA2ACardReconcilerService, gwsvc.NewConfiguredDeploymentTimeoutSweeper, gwsvc.NewA2AAgentCardService, ProvideTxRunner, gwsvc.NewAgentExposurePublisher, gwsvc.NewA2APublisher, gwsvc.NewA2AProxyService, ProvideA2AProxyHooks,
-	ProvidePlatformGatewayService, gwsvc.NewLLMProviderTemplateConfigService, gwsvc.NewLLMProviderService, gwsvc.NewLLMProxyService, gwsvc.NewLLMProviderDeploymentService, gwsvc.NewLLMProviderAPIKeyService, gwsvc.NewLLMProxyAPIKeyService, gwsvc.NewAgentAPIKeyService, gwsvc.NewLLMProxyDeploymentService, gwsvc.NewMCPProxyService, gwsvc.NewIdentityDirectory, gwsvc.NewSubscriptionPlans, gwsvc.NewSubscriptionArtifacts, gwsvc.NewPermissions, gwsecret.NewStore, wire.Bind(new(identityv1.Directory), new(*gwsvc.IdentityDirectory)), wire.Bind(new(modkit.Secrets), new(*gwsecret.Store)), gwsvc.NewMCPProxyScopeService, wire.Bind(new(gwsvc.MCPProxyRedeployer), new(*gwsvc.MCPProxyService)), wire.Bind(new(gwctl.MCPResourceServerIdentifierResolver), new(*gwsvc.MCPProxyService)), gwsvc.NewGatewayInternalAPIService, gwsvc.NewCatalogService, gwsvc.NewAgentConfigurationService, gwsvc.NewAIApplicationService, gwsvc.NewAgentGatewayService,
+	ProvidePlatformGatewayService, gwsvc.NewLLMProviderTemplateConfigService, gwsvc.NewLLMProviderService, gwsvc.NewLLMProxyService, gwsvc.NewLLMProviderDeploymentService, gwsvc.NewLLMProviderAPIKeyService, gwsvc.NewLLMProxyAPIKeyService, gwsvc.NewAgentAPIKeyService, gwsvc.NewLLMProxyDeploymentService, gwsvc.NewMCPProxyService, gwsvc.NewIdentityDirectory, gwsvc.NewSubscriptionPlans, gwsvc.NewSubscriptionArtifacts, gwsvc.NewPermissions, gwsecret.NewStore, wire.Bind(new(identityv1.Directory), new(*gwsvc.IdentityDirectory)), wire.Bind(new(modkit.Secrets), new(*gwsecret.Store)), gwsvc.NewMCPProxyScopeService, wire.Bind(new(gwsvc.MCPProxyRedeployer), new(*gwsvc.MCPProxyService)), wire.Bind(new(gwctl.MCPResourceServerIdentifierResolver), new(*gwsvc.MCPProxyService)), gwsvc.NewGatewayInternalAPIService, gwsvc.NewCatalogService, gwsvc.NewAgentConfigurationService, gwsvc.NewAIApplicationService, gwsvc.NewAgentGatewayService, ProvideTrafficRelay,
 )
 
 var controllerProviderSet = wire.NewSet(gwctl.NewGatewayController, gwctl.NewLLMController, gwctl.NewLLMDeploymentController, gwctl.NewLLMProviderAPIKeyController, gwctl.NewLLMProxyAPIKeyController, gwctl.NewAgentAPIKeyController, gwctl.NewA2AAgentCardController, gwctl.NewA2AProxyController, gwctl.NewLLMProxyDeploymentController, gwctl.NewMCPProxyController, ProvideWebSocketController, gwctl.NewGatewayInternalController, gwctl.NewCatalogController, gwctl.NewAgentConfigurationController, gwctl.NewMCPProxyScopeController, gwctl.NewAgentIdentityController, gwctl.NewAgentGatewayController)
@@ -279,6 +284,37 @@ func ProvidePlatformGatewayService(
 
 func ProvideGatewayRepository(db *gorm.DB) gwrepo.GatewayRepository {
 	return gwrepo.NewGatewayRepo(db)
+}
+
+// ProvideTrafficRelay builds the relay that stores gateways' traffic-log lines in the audit trail, attributing each
+// call to an agent from the module's tables, the core's agents and the identity directory.
+func ProvideTrafficRelay(
+	repo gwrepo.TrafficAttributionRepository, gateways gwrepo.GatewayRepository, core modkit.CoreAPI,
+	identities *gwsvc.IdentityDirectory, settings gwconfig.Settings,
+) *gwtraffic.Relay {
+	environments := func(ctx context.Context, orgID, gatewayID string) ([]string, error) {
+		mappings, err := gateways.GetEnvironmentMappingsByGatewayID(gatewayID)
+		if err != nil {
+			return nil, fmt.Errorf("reading the gateway's environments: %w", err)
+		}
+		envs, err := core.ListEnvironments(ctx, orgID)
+		if err != nil {
+			return nil, fmt.Errorf("listing the organization's environments: %w", err)
+		}
+		names := make(map[string]string, len(envs))
+		for _, e := range envs {
+			names[e.ID] = e.Name
+		}
+		out := []string{}
+		for _, m := range mappings {
+			if name := names[m.EnvironmentUUID.String()]; name != "" {
+				out = append(out, name)
+			}
+		}
+		return out, nil
+	}
+	index := gwtraffic.NewIndexSource(repo, core, identities, settings.TrafficLogFingerprintKey)
+	return gwtraffic.NewRelay(index, environments)
 }
 
 func ProvideLLMProviderRepository(db *gorm.DB, core modkit.CoreAPI) gwrepo.LLMProviderRepository {

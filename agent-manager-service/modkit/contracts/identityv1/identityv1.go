@@ -117,6 +117,8 @@ type ProvisionedAgent struct {
 	Status string
 	// AgentID is the agent's id in the directory; empty until provisioning completes.
 	AgentID string
+	// ClientID is the agent's OAuth client in the directory; empty until provisioning completes.
+	ClientID string
 }
 
 // Directory opens the directory of one environment of an organization.

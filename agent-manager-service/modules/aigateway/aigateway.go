@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/audittrafficv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwapi"
@@ -129,6 +130,8 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	// Capabilities of other modules and the core are looked up when they are needed: a module that is off,
 	// or starts after this one, is simply not found yet.
 	gw.IdentityDirectory.Use(func() (identityv1.Directory, bool) { return modkit.Lookup(rt, identityv1.ID) })
+	// Gateways' traffic-log lines go to the core's audit trail.
+	gw.TrafficRelay.UseRecorder(func() (audittrafficv1.Recorder, bool) { return modkit.Lookup(rt, audittrafficv1.ID) })
 	gw.Permissions.Use(rt.Can)
 	gw.Secrets.Use(rt.Secrets())
 	gw.SubscriptionPlans.Use(func() (subplanv1.Source, bool) { return modkit.Lookup(rt, subplanv1.ID) })

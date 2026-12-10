@@ -27,6 +27,7 @@ var settings = []modkit.Setting{
 	{Key: "DEFAULT_GATEWAY_TOKEN", Description: "The registered gateway's registration token; generated and kept by amp init when unset.", Secret: true},
 	{Key: "DEFAULT_GATEWAY_TOKEN_FILE", Description: "A file holding the registration token, read when DEFAULT_GATEWAY_TOKEN is unset."},
 	{Key: "A2A_CARD_FETCH_DIAL_ADDR", Description: "host:port every A2A agent card fetch dials instead of the card URL's host."},
+	{Key: "TRAFFIC_LOG_FINGERPRINT_KEY", Description: "The key gateways fingerprint API keys with in their traffic-log lines (traffic_logging.token_fingerprint_key); with it the audit trail ties an API-key call to its agent. amp init writes one for the bundled gateway.", Secret: true},
 	{Key: "MANIFEST_CACHE_BACKEND", Default: "memory", Description: "Where deployment manifests are cached: memory or redis."},
 	{Key: "MANIFEST_CACHE_REDIS_HOST", Description: "Redis host for the manifest cache."},
 	{Key: "MANIFEST_CACHE_REDIS_PORT", Default: "6379", Description: "Redis port for the manifest cache."},

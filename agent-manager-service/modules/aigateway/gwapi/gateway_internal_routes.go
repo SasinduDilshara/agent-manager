@@ -66,4 +66,9 @@ func RegisterGatewayInternalRoutes(rr InternalRouter, ctrl gwctl.GatewayInternal
 	// A2A Agent endpoints. The gateway fetches this after an agent.deployed
 	// event and expects a ZIP containing the Agent YAML.
 	rr.HandleFuncWithValidation("GET /agents/{agentId}", ctrl.GetAgent)
+
+	// The gateway's traffic-log lines, which its traffic_logging http sink
+	// posts here: the audit trail's record of every call an agent made through
+	// the gateway.
+	rr.HandleFuncWithValidation("POST /gateways/traffic-logs", ctrl.IngestTrafficLogs)
 }

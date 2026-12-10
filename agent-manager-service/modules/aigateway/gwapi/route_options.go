@@ -121,4 +121,7 @@ var internalRouteOptions = map[string][]modkit.RouteOption{
 	"POST /deployments/fetch-batch":       {modkit.Audit("deployment:sync")},
 	"POST /artifacts/exists":              {modkit.Audit("artifact:check_exists")},
 	"POST /gateways/{gatewayId}/manifest": {modkit.Audit("gateway:push_manifest")},
+	// The lines are the record; the route's own record shows the relay is in
+	// use, once per gateway and status class each window.
+	"POST /gateways/traffic-logs": {modkit.Audit("gateway:relay_traffic_logs"), modkit.AuditCoalesce(syncWindow)},
 }

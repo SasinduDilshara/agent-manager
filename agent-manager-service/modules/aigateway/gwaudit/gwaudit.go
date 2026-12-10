@@ -68,6 +68,8 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "agent_identity_role:delete", Class: "identity", Severity: "critical", Description: "Delete (agent identity roles)"},
 	{Name: "agent_identity_role:update", Class: "identity", Severity: "critical", Description: "Update (agent identity roles)"},
 	{Name: "agent:refresh_a2a_proxy", Class: "config", Severity: "info", Description: "Refresh a2a proxy (agents)"},
+	// A gateway posting its traffic-log lines for the audit trail.
+	{Name: "gateway:relay_traffic_logs", Class: "config", Severity: "info", Description: "Relay traffic logs (gateways)"},
 	{Name: "agent:refresh_card", Class: "config", Severity: "info", Description: "Refresh card (agents)"},
 	{Name: "agent:remove_a2a_proxy", Class: "credential", Severity: "critical", Description: "Remove a2a proxy (agents)"},
 	{Name: "agent:remove_card_source", Class: "config", Severity: "notice", Description: "Remove card source (agents)"},

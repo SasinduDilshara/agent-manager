@@ -51,6 +51,29 @@ func TestWriteGatewayKeepsGeneratedToken(t *testing.T) {
 	}
 }
 
+// The traffic-log fingerprint key is generated once and kept: the gateway and
+// Agent Manager both read it, and a new one would orphan earlier fingerprints.
+func TestWriteGatewayKeepsGeneratedFingerprintKey(t *testing.T) {
+	dir := t.TempDir()
+	if err := WriteGateway(&GatewayConfig{}, dir); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, TrafficLogFingerprintKeyFile)
+	key := readFile(t, path)
+	if len(key) != 2*fingerprintKeyBytes {
+		t.Fatalf("key is %d characters, want %d", len(key), 2*fingerprintKeyBytes)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("key file mode = %v (%v), want 0600", info.Mode().Perm(), err)
+	}
+	if err := WriteGateway(&GatewayConfig{}, dir); err != nil {
+		t.Fatal(err)
+	}
+	if readFile(t, path) != key {
+		t.Error("a rerun replaced the fingerprint key")
+	}
+}
+
 func TestLoadGatewayConfigRejectsMalformedToken(t *testing.T) {
 	_, err := LoadGatewayConfig(func(k string) string {
 		if k == "DEFAULT_GATEWAY_TOKEN" {

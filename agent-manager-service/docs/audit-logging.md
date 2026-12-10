@@ -343,7 +343,7 @@ The operations below emit a record describing what actually changed, not just th
 | Event subscriptions | `event-subscription:create` / `:update` / `:delete` (organization, project and agent scope) | Fail-closed |
 | Gateways | `ai_gateway:gateway:delete`, `ai_gateway:gateway:set_identity_provider`, `ai_gateway:gateway:remove_identity_provider` | Fail-closed |
 | Gateways | `ai_gateway:gateway:create` / `:update` | Fail-open |
-| Internal | `ai_gateway:gateway:push_manifest`, `ai_gateway:api_key:sync` (bulk sync, coalesced per gateway) | Fail-open |
+| Internal | `ai_gateway:gateway:push_manifest`, `ai_gateway:api_key:sync` (bulk sync, coalesced per gateway), `ai_gateway:gateway:relay_traffic_logs` (coalesced per gateway and status class) | Fail-open |
 | Agent config | `ai_gateway:agent_config:update` / `:delete` | Fail-open |
 | A2A card source | `ai_gateway:agent:set_card_source` | Fail-open |
 | A2A card source | `ai_gateway:agent:remove_card_source` (it removes the proxy and its stored secret too) | Fail-closed |
@@ -454,6 +454,7 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 52 the module's
 | `ai_gateway:gateway:delete` | config | 3 warning | `environment`, `gatewayName`, `gatewayType`, `requestedOrgId`, `vhost` |
 | `ai_gateway:gateway:list_identity_providers` | read | 1 info | — |
 | `ai_gateway:gateway:push_manifest` | config | 1 info | `policyCount` |
+| `ai_gateway:gateway:relay_traffic_logs` | config | 1 info | — |
 | `ai_gateway:gateway:read` | read | 1 info | — |
 | `ai_gateway:gateway:remove_identity_provider` | credential | 4 critical | `gatewayName`, `identityProviderName`, `issuer`, `jwksUri`, `skipTlsVerify` |
 | `ai_gateway:gateway:set_identity_provider` | credential | 4 critical | `gatewayName`, `identityProviderName`, `issuer`, `jwksUri`, `skipTlsVerify` |

@@ -61,6 +61,7 @@ func (d identityDirectory) ListProvisionedAgents(ctx context.Context, orgID, env
 	for _, row := range rows {
 		out = append(out, identityv1.ProvisionedAgent{
 			ProjectName: row.ProjectName, AgentName: row.AgentName, Status: string(row.Status), AgentID: row.ThunderAgentID,
+			ClientID: row.ThunderClientID,
 		})
 	}
 	return out, nil

@@ -252,6 +252,7 @@ modules:
 | `default_gateway_token` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN` |  | The registered gateway's registration token; generated and kept by amp init when unset. **Secret.** |
 | `default_gateway_token_file` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN_FILE` |  | A file holding the registration token, read when DEFAULT_GATEWAY_TOKEN is unset. |
 | `a2a_card_fetch_dial_addr` | `MODULE_AI_GATEWAY_A2A_CARD_FETCH_DIAL_ADDR` |  | host:port every A2A agent card fetch dials instead of the card URL's host. |
+| `traffic_log_fingerprint_key` | `MODULE_AI_GATEWAY_TRAFFIC_LOG_FINGERPRINT_KEY` |  | The key gateways fingerprint API keys with in their traffic-log lines (traffic_logging.token_fingerprint_key); with it the audit trail ties an API-key call to its agent. amp init writes one for the bundled gateway. **Secret.** |
 | `manifest_cache_backend` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_BACKEND` | `memory` | Where deployment manifests are cached: memory or redis. |
 | `manifest_cache_redis_host` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_REDIS_HOST` |  | Redis host for the manifest cache. |
 | `manifest_cache_redis_port` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_REDIS_PORT` | `6379` | Redis port for the manifest cache. |

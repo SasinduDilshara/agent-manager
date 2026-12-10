@@ -14,12 +14,14 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package gwinit writes the AI Gateway's registration token at "amp init ai-gateway". The
-// gateway's own configuration, keys, certificate and admin password are the deployment's
-// (deployments/standalone/gateway/render.sh in the Compose stack).
+// Package gwinit writes the AI Gateway's registration token and traffic-log fingerprint key at
+// "amp init ai-gateway". The gateway's own configuration, keys, certificate and admin password are
+// the deployment's (deployments/standalone/gateway/render.sh in the Compose stack).
 package gwinit
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -31,6 +33,15 @@ import (
 // RegistrationTokenFile, relative to the output directory, holds the token the gateway connects
 // with; Agent Manager reads it to register the default gateway.
 const RegistrationTokenFile = "registration-token"
+
+// TrafficLogFingerprintKeyFile, relative to the output directory, holds the key the gateway
+// fingerprints API keys with in its traffic-log lines (traffic_logging.token_fingerprint_key).
+// Agent Manager reads the same key (the module's TRAFFIC_LOG_FINGERPRINT_KEY), so the audit trail
+// can tie an API-key call to its agent while neither side logs the key.
+const TrafficLogFingerprintKeyFile = "traffic-log-fingerprint-key"
+
+// fingerprintKeyBytes is the key's entropy; the gateway needs at least 32 bytes of key.
+const fingerprintKeyBytes = 32
 
 // WriteGateway writes the gateway's registration token into dir: the configured one, or one
 // generated on the first run and kept afterwards. A configured token replaces a kept one.
@@ -58,6 +69,18 @@ func WriteGateway(cfg *GatewayConfig, dir string) error {
 	}
 	if _, err := gatewaytoken.Prefix(cfg.RegistrationToken); err != nil {
 		return fmt.Errorf("%s: %w", tokenPath, err)
+	}
+	// Generated on the first run and kept: a new key would leave the trail's earlier API-key
+	// fingerprints unmatched until the gateway restarts with it.
+	keyPath := filepath.Join(dir, TrafficLogFingerprintKeyFile)
+	if _, err := initfiles.WriteOnce(keyPath, 0o600, owner, func() ([]byte, error) {
+		b := make([]byte, fingerprintKeyBytes)
+		if _, err := rand.Read(b); err != nil {
+			return nil, err
+		}
+		return []byte(hex.EncodeToString(b)), nil
+	}); err != nil {
+		return fmt.Errorf("traffic-log fingerprint key: %w", err)
 	}
 	return nil
 }
