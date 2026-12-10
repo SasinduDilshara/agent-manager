@@ -284,6 +284,123 @@ func (e AgentThunderStatus) Valid() bool {
 	}
 }
 
+// Defines values for AuditActorType.
+const (
+	AuditActorTypeAGENT     AuditActorType = "AGENT"
+	AuditActorTypeANONYMOUS AuditActorType = "ANONYMOUS"
+	AuditActorTypeGATEWAY   AuditActorType = "GATEWAY"
+	AuditActorTypeSERVICE   AuditActorType = "SERVICE"
+	AuditActorTypeSYSTEM    AuditActorType = "SYSTEM"
+	AuditActorTypeUSER      AuditActorType = "USER"
+)
+
+// Valid indicates whether the value is a known member of the AuditActorType enum.
+func (e AuditActorType) Valid() bool {
+	switch e {
+	case AuditActorTypeAGENT:
+		return true
+	case AuditActorTypeANONYMOUS:
+		return true
+	case AuditActorTypeGATEWAY:
+		return true
+	case AuditActorTypeSERVICE:
+		return true
+	case AuditActorTypeSYSTEM:
+		return true
+	case AuditActorTypeUSER:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuditEventSource.
+const (
+	AuditEventSourceCONTROLPLANE AuditEventSource = "CONTROL_PLANE"
+	AuditEventSourceGATEWAY      AuditEventSource = "GATEWAY"
+)
+
+// Valid indicates whether the value is a known member of the AuditEventSource enum.
+func (e AuditEventSource) Valid() bool {
+	switch e {
+	case AuditEventSourceCONTROLPLANE:
+		return true
+	case AuditEventSourceGATEWAY:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuditEventCategory.
+const (
+	A2A         AuditEventCategory = "A2A"
+	LLM         AuditEventCategory = "LLM"
+	MCP         AuditEventCategory = "MCP"
+	OPERATIONAL AuditEventCategory = "OPERATIONAL"
+	OTHER       AuditEventCategory = "OTHER"
+)
+
+// Valid indicates whether the value is a known member of the AuditEventCategory enum.
+func (e AuditEventCategory) Valid() bool {
+	switch e {
+	case A2A:
+		return true
+	case LLM:
+		return true
+	case MCP:
+		return true
+	case OPERATIONAL:
+		return true
+	case OTHER:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuditEventListResponseTotalRelation.
+const (
+	Eq  AuditEventListResponseTotalRelation = "eq"
+	Gte AuditEventListResponseTotalRelation = "gte"
+)
+
+// Valid indicates whether the value is a known member of the AuditEventListResponseTotalRelation enum.
+func (e AuditEventListResponseTotalRelation) Valid() bool {
+	switch e {
+	case Eq:
+		return true
+	case Gte:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuditEventOutcome.
+const (
+	AuditEventOutcomeDENIED  AuditEventOutcome = "DENIED"
+	AuditEventOutcomeFAILED  AuditEventOutcome = "FAILED"
+	AuditEventOutcomeSTARTED AuditEventOutcome = "STARTED"
+	AuditEventOutcomeSUCCESS AuditEventOutcome = "SUCCESS"
+)
+
+// Valid indicates whether the value is a known member of the AuditEventOutcome enum.
+func (e AuditEventOutcome) Valid() bool {
+	switch e {
+	case AuditEventOutcomeDENIED:
+		return true
+	case AuditEventOutcomeFAILED:
+		return true
+	case AuditEventOutcomeSTARTED:
+		return true
+	case AuditEventOutcomeSUCCESS:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BuildpackBuildType.
 const (
 	Buildpack BuildpackBuildType = "buildpack"
@@ -1379,6 +1496,24 @@ func (e UpstreamAuthType) Valid() bool {
 	}
 }
 
+// Defines values for ListAuditEventsParamsSort.
+const (
+	Asc  ListAuditEventsParamsSort = "asc"
+	Desc ListAuditEventsParamsSort = "desc"
+)
+
+// Valid indicates whether the value is a known member of the ListAuditEventsParamsSort enum.
+func (e ListAuditEventsParamsSort) Valid() bool {
+	switch e {
+	case Asc:
+		return true
+	case Desc:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListCatalogResourcesParamsKind.
 const (
 	ListCatalogResourcesParamsKindAgent       ListCatalogResourcesParamsKind = "agent"
@@ -1498,28 +1633,28 @@ func (e GetLLMProviderDeploymentsParamsStatus) Valid() bool {
 
 // Defines values for GetLLMProxyDeploymentsParamsStatus.
 const (
-	GetLLMProxyDeploymentsParamsStatusARCHIVED    GetLLMProxyDeploymentsParamsStatus = "ARCHIVED"
-	GetLLMProxyDeploymentsParamsStatusDEPLOYED    GetLLMProxyDeploymentsParamsStatus = "DEPLOYED"
-	GetLLMProxyDeploymentsParamsStatusDEPLOYING   GetLLMProxyDeploymentsParamsStatus = "DEPLOYING"
-	GetLLMProxyDeploymentsParamsStatusFAILED      GetLLMProxyDeploymentsParamsStatus = "FAILED"
-	GetLLMProxyDeploymentsParamsStatusUNDEPLOYED  GetLLMProxyDeploymentsParamsStatus = "UNDEPLOYED"
-	GetLLMProxyDeploymentsParamsStatusUNDEPLOYING GetLLMProxyDeploymentsParamsStatus = "UNDEPLOYING"
+	ARCHIVED    GetLLMProxyDeploymentsParamsStatus = "ARCHIVED"
+	DEPLOYED    GetLLMProxyDeploymentsParamsStatus = "DEPLOYED"
+	DEPLOYING   GetLLMProxyDeploymentsParamsStatus = "DEPLOYING"
+	FAILED      GetLLMProxyDeploymentsParamsStatus = "FAILED"
+	UNDEPLOYED  GetLLMProxyDeploymentsParamsStatus = "UNDEPLOYED"
+	UNDEPLOYING GetLLMProxyDeploymentsParamsStatus = "UNDEPLOYING"
 )
 
 // Valid indicates whether the value is a known member of the GetLLMProxyDeploymentsParamsStatus enum.
 func (e GetLLMProxyDeploymentsParamsStatus) Valid() bool {
 	switch e {
-	case GetLLMProxyDeploymentsParamsStatusARCHIVED:
+	case ARCHIVED:
 		return true
-	case GetLLMProxyDeploymentsParamsStatusDEPLOYED:
+	case DEPLOYED:
 		return true
-	case GetLLMProxyDeploymentsParamsStatusDEPLOYING:
+	case DEPLOYING:
 		return true
-	case GetLLMProxyDeploymentsParamsStatusFAILED:
+	case FAILED:
 		return true
-	case GetLLMProxyDeploymentsParamsStatusUNDEPLOYED:
+	case UNDEPLOYED:
 		return true
-	case GetLLMProxyDeploymentsParamsStatusUNDEPLOYING:
+	case UNDEPLOYING:
 		return true
 	default:
 		return false
@@ -2194,6 +2329,187 @@ type AgentType struct {
 	SubType *string `json:"subType,omitempty"`
 
 	// Type Type of the agent
+	Type string `json:"type"`
+}
+
+// AuditA2A The A2A call as the gateway logged it.
+type AuditA2A struct {
+	Operation            *string                `json:"operation,omitempty"`
+	RequestType          *string                `json:"requestType,omitempty"`
+	AdditionalProperties map[string]interface{} `json:"-"`
+}
+
+// AuditActor defines model for AuditActor.
+type AuditActor struct {
+	AuthMethod string         `json:"authMethod"`
+	ClientId   string         `json:"clientId"`
+	Display    string         `json:"display"`
+	Id         string         `json:"id"`
+	TokenId    string         `json:"tokenId"`
+	Type       AuditActorType `json:"type"`
+}
+
+// AuditActorType defines model for AuditActor.Type.
+type AuditActorType string
+
+// AuditAgentRef defines model for AuditAgentRef.
+type AuditAgentRef struct {
+	Name    string `json:"name"`
+	Project string `json:"project"`
+
+	// Uuid The agent's id when known, otherwise empty.
+	Uuid string `json:"uuid"`
+}
+
+// AuditCategoryCounts Matching events per category, computed with every filter except category.
+type AuditCategoryCounts struct {
+	A2A         int64 `json:"A2A"`
+	LLM         int64 `json:"LLM"`
+	MCP         int64 `json:"MCP"`
+	OPERATIONAL int64 `json:"OPERATIONAL"`
+	OTHER       int64 `json:"OTHER"`
+}
+
+// AuditDecision defines model for AuditDecision.
+type AuditDecision struct {
+	DeniedBy       *AuditDeniedBy `json:"deniedBy"`
+	TerminalReason string         `json:"terminalReason"`
+}
+
+// AuditDeniedBy defines model for AuditDeniedBy.
+type AuditDeniedBy struct {
+	Phase   string `json:"phase"`
+	Policy  string `json:"policy"`
+	Version string `json:"version"`
+}
+
+// AuditError defines model for AuditError.
+type AuditError struct {
+	Code    int32  `json:"code"`
+	Message string `json:"message"`
+	Type    string `json:"type"`
+}
+
+// AuditEvent One audit record, normalised to the same shape for gateway and control-plane sources.
+type AuditEvent struct {
+	// A2a The A2A call as the gateway logged it.
+	A2a *AuditA2A `json:"a2a"`
+
+	// Action What happened, e.g. agent:create, ai_gateway:api_key:rotate, llm:chat, mcp:tools/call, a2a:SendMessage.
+	Action string         `json:"action"`
+	Actor  AuditActor     `json:"actor"`
+	Agent  *AuditAgentRef `json:"agent"`
+
+	// Category Event category. OPERATIONAL is the control plane; the others are gateway traffic.
+	Category      AuditEventCategory `json:"category"`
+	CorrelationId string             `json:"correlationId"`
+	Decision      *AuditDecision     `json:"decision"`
+	Environment   string             `json:"environment"`
+	Error         *AuditError        `json:"error"`
+	Gateway       *AuditGateway      `json:"gateway"`
+	Guardrail     *AuditGuardrail    `json:"guardrail"`
+
+	// Id The record's id.
+	Id         string           `json:"id"`
+	Llm        *AuditLLM        `json:"llm"`
+	Mcp        *AuditMCP        `json:"mcp"`
+	Network    AuditNetwork     `json:"network"`
+	OnBehalfOf *AuditOnBehalfOf `json:"onBehalfOf"`
+
+	// Outcome Normalised outcome. STARTED is an intent record, written before a privileged operation whose result is recorded by a later record that links back to it (details.attemptEventId). A STARTED record with no linked result means the operation's result was never recorded.
+	Outcome AuditEventOutcome `json:"outcome"`
+	Project string            `json:"project"`
+
+	// Raw The record as stored: for a control-plane record its details, for a gateway record the gateway's traffic-log line as relayed (no headers or bodies).
+	Raw        map[string]interface{} `json:"raw"`
+	Resource   AuditResource          `json:"resource"`
+	Source     AuditEventSource       `json:"source"`
+	StatusCode *int32                 `json:"statusCode"`
+
+	// Summary One-line human-readable description.
+	Summary   string    `json:"summary"`
+	Timestamp time.Time `json:"timestamp"`
+}
+
+// AuditEventSource defines model for AuditEvent.Source.
+type AuditEventSource string
+
+// AuditEventCategory Event category. OPERATIONAL is the control plane; the others are gateway traffic.
+type AuditEventCategory string
+
+// AuditEventListResponse defines model for AuditEventListResponse.
+type AuditEventListResponse struct {
+	// CategoryCounts Matching events per category, computed with every filter except category.
+	CategoryCounts AuditCategoryCounts `json:"categoryCounts"`
+	Events         []AuditEvent        `json:"events"`
+
+	// NextCursor Cursor for the next page, or null when there are no more events.
+	NextCursor *string `json:"nextCursor"`
+
+	// Total Number of events matching the filters (exact when totalRelation is eq, a lower bound when gte).
+	Total         int64                               `json:"total"`
+	TotalRelation AuditEventListResponseTotalRelation `json:"totalRelation"`
+}
+
+// AuditEventListResponseTotalRelation defines model for AuditEventListResponse.TotalRelation.
+type AuditEventListResponseTotalRelation string
+
+// AuditEventOutcome Normalised outcome. STARTED is an intent record, written before a privileged operation whose result is recorded by a later record that links back to it (details.attemptEventId). A STARTED record with no linked result means the operation's result was never recorded.
+type AuditEventOutcome string
+
+// AuditGateway defines model for AuditGateway.
+type AuditGateway struct {
+	Environment string `json:"environment"`
+	Id          string `json:"id"`
+
+	// Organization The organization's id.
+	Organization string `json:"organization"`
+}
+
+// AuditGuardrail defines model for AuditGuardrail.
+type AuditGuardrail struct {
+	Hit  bool   `json:"hit"`
+	Name string `json:"name"`
+}
+
+// AuditLLM defines model for AuditLLM.
+type AuditLLM struct {
+	CompletionTokens int64    `json:"completionTokens"`
+	Cost             *float64 `json:"cost"`
+	Model            string   `json:"model"`
+	PromptTokens     int64    `json:"promptTokens"`
+	Provider         string   `json:"provider"`
+	RequestModel     string   `json:"requestModel"`
+	TotalTokens      int64    `json:"totalTokens"`
+}
+
+// AuditMCP defines model for AuditMCP.
+type AuditMCP struct {
+	IsError   bool   `json:"isError"`
+	JsonRpcId string `json:"jsonRpcId"`
+	Method    string `json:"method"`
+	Server    string `json:"server"`
+	SessionId string `json:"sessionId"`
+	Tool      string `json:"tool"`
+}
+
+// AuditNetwork defines model for AuditNetwork.
+type AuditNetwork struct {
+	ClientIp  string `json:"clientIp"`
+	UserAgent string `json:"userAgent"`
+}
+
+// AuditOnBehalfOf defines model for AuditOnBehalfOf.
+type AuditOnBehalfOf struct {
+	// Chain Acting party ids from the delegation (act) claim, outermost first.
+	Chain   []string `json:"chain"`
+	Subject string   `json:"subject"`
+}
+
+// AuditResource defines model for AuditResource.
+type AuditResource struct {
+	Id   string `json:"id"`
+	Name string `json:"name"`
 	Type string `json:"type"`
 }
 
@@ -5475,6 +5791,48 @@ type GenerateAgentTokenParams struct {
 	Environment *string `form:"environment,omitempty" json:"environment,omitempty"`
 }
 
+// ListAuditEventsParams defines parameters for ListAuditEvents.
+type ListAuditEventsParams struct {
+	// StartTime Start of the time range (RFC3339). Defaults to 24 hours before endTime.
+	StartTime *time.Time `form:"startTime,omitempty" json:"startTime,omitempty"`
+
+	// EndTime End of the time range (RFC3339). Defaults to now. The range may not exceed 186 days.
+	EndTime *time.Time `form:"endTime,omitempty" json:"endTime,omitempty"`
+
+	// Category Event category. Repeatable.
+	Category *[]AuditEventCategory `form:"category,omitempty" json:"category,omitempty"`
+
+	// Agent Agent name, either `project/agent` or `agent` (any project). Each name is at most 128 characters, so a `project/agent` value is at most 257. Repeatable.
+	Agent *[]string `form:"agent,omitempty" json:"agent,omitempty"`
+
+	// Project Project name.
+	Project *string `form:"project,omitempty" json:"project,omitempty"`
+
+	// Environment Environment name.
+	Environment *string `form:"environment,omitempty" json:"environment,omitempty"`
+
+	// Outcome Outcome. Repeatable. STARTED matches the intent records written before a privileged operation; its result is a separate record.
+	Outcome *[]AuditEventOutcome `form:"outcome,omitempty" json:"outcome,omitempty"`
+
+	// Actor Case-insensitive substring of the actor's id, display name or client id. At most 31 days unless `agent` or `project` is set.
+	Actor *string `form:"actor,omitempty" json:"actor,omitempty"`
+
+	// Search Case-insensitive free text over action, resource name, API name, MCP tool name and method, model and requested model, denying policy and A2A operation. At most 31 days unless `agent` or `project` is set.
+	Search *string `form:"search,omitempty" json:"search,omitempty"`
+
+	// Limit Maximum number of events to return.
+	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque cursor from a previous response's nextCursor.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Sort Sort order by timestamp.
+	Sort *ListAuditEventsParamsSort `form:"sort,omitempty" json:"sort,omitempty"`
+}
+
+// ListAuditEventsParamsSort defines parameters for ListAuditEvents.
+type ListAuditEventsParamsSort string
+
 // ListCatalogResourcesParams defines parameters for ListCatalogResources.
 type ListCatalogResourcesParams struct {
 	// Kind Filter by resource type
@@ -6045,6 +6403,89 @@ type GetNameByDisplayNameJSONRequestBody = ResourceNameRequest
 
 // CreateWebhookSecretJSONRequestBody defines body for CreateWebhookSecret for application/json ContentType.
 type CreateWebhookSecretJSONRequestBody = WebhookSecretCreateRequest
+
+// Getter for additional properties for AuditA2A. Returns the specified
+// element and whether it was found
+func (a AuditA2A) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for AuditA2A
+func (a *AuditA2A) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for AuditA2A to handle AdditionalProperties
+func (a *AuditA2A) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["operation"]; found {
+		err = json.Unmarshal(raw, &a.Operation)
+		if err != nil {
+			return fmt.Errorf("error reading 'operation': %w", err)
+		}
+		delete(object, "operation")
+	}
+
+	if raw, found := object["requestType"]; found {
+		err = json.Unmarshal(raw, &a.RequestType)
+		if err != nil {
+			return fmt.Errorf("error reading 'requestType': %w", err)
+		}
+		delete(object, "requestType")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for AuditA2A to handle AdditionalProperties
+func (a AuditA2A) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	if a.Operation != nil {
+		object["operation"], err = json.Marshal(a.Operation)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'operation': %w", err)
+		}
+	}
+
+	if a.RequestType != nil {
+		object["requestType"], err = json.Marshal(a.RequestType)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'requestType': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
 
 // Getter for additional properties for ResourceStatus. Returns the specified
 // element and whether it was found

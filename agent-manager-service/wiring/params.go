@@ -58,6 +58,8 @@ type AppParams struct {
 	EnvironmentController   controllers.EnvironmentController
 	IdentityController      controllers.IdentityController
 	EventsController        controllers.EventsController
+	// AuditController serves the organization's audit trail.
+	AuditController controllers.AuditController
 	// LLMProviderTemplateController serves the LLM provider templates.
 	LLMProviderTemplateController controllers.LLMProviderTemplateController
 	// LLMProviderController serves the LLM providers.

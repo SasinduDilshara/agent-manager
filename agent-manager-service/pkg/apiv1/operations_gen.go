@@ -90,6 +90,7 @@ var Operations = []Operation{
 	{Method: "PUT", Path: "/agents/{agentName}/model-configs/{configId}/api-keys/{keyName}", OperationID: "rotateLLMConfigAPIKey", Module: "ai-gateway"},
 	{Method: "GET", Path: "/agents/{agentName}/roles", OperationID: "getAgentRoles"},
 	{Method: "POST", Path: "/agents/{agentName}/token", OperationID: "generateAgentToken"},
+	{Method: "GET", Path: "/audit-events", OperationID: "listAuditEvents"},
 	{Method: "GET", Path: "/auth/external/jwks.json", OperationID: "getJWKS"},
 	{Method: "GET", Path: "/catalog", OperationID: "listCatalogResources", Module: "ai-gateway"},
 	{Method: "GET", Path: "/config", OperationID: "getConfig"},

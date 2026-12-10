@@ -93,6 +93,11 @@ const (
 	ActionLLMProviderRead Action = "llm_provider:read"
 	ActionMCPServerRead   Action = "mcp_server:read"
 
+	// ActionAuditRead is a search of the audit trail. Unlike the reads above
+	// it is recorded: who searched the organization's trail, for what, is
+	// part of the trail an auditor reviews.
+	ActionAuditRead Action = "audit:read"
+
 	// Binding a model or MCP config to an agent; the REST routes are gated by
 	// agent:update alone, so that is the action they derive.
 	ActionAgentUpdate Action = "agent:update"
@@ -335,6 +340,29 @@ func init() {
 	// Agent lifecycle.
 	Register(ActionAgentRead, ClassRead, SeverityInfo)
 	RegisterDetailSchema(ActionAgentRead, nil)
+	// The filters of a search, as sent or as applied, and how much it
+	// returned. The cursor is never recorded, only whether one was sent.
+	Register(ActionAuditRead, ClassRead, SeverityNotice)
+	RegisterDetailSchema(ActionAuditRead, map[string]FieldKind{
+		"startTime":       KindIdentifier,
+		"endTime":         KindIdentifier,
+		"categories":      KindNameList,
+		"agents":          KindNameList,
+		"project":         KindName,
+		"environment":     KindName,
+		"outcomes":        KindNameList,
+		"actor":           KindName,
+		"search":          KindName,
+		"searchTruncated": KindFlag,
+		"limit":           KindCount,
+		"sort":            KindEnum,
+		"cursorUsed":      KindFlag,
+		"resultCount":     KindCount,
+		"totalMatched":    KindCount,
+		// The request parameter the controller could not parse (a name, never
+		// the value sent).
+		"rejectedParameter": KindEnum,
+	})
 	Register(ActionProjectRead, ClassRead, SeverityInfo)
 	RegisterDetailSchema(ActionProjectRead, nil)
 	Register(ActionEnvironmentRead, ClassRead, SeverityInfo)

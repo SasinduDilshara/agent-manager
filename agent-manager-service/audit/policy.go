@@ -223,6 +223,10 @@ var sensitiveReadPaths = map[string]bool{
 	// Security configuration — who holds which privilege.
 	"/identities/permissions":                true,
 	"/identities/roles/{roleID}/assignments": true,
+
+	// The audit trail itself. Who searched the organization's records, and
+	// when, is part of the trail an auditor reviews.
+	"/audit-events": true,
 }
 
 // actionOverrides maps a route path to the action it actually performs, for

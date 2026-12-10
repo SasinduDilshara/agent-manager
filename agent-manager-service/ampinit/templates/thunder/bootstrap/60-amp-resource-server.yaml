@@ -121,6 +121,12 @@ resources:
     actions:
       - { name: Read, handle: read, description: "View event destinations, organization subscriptions and the delivery log" }
       - { name: Manage, handle: manage, description: "Add, change, test and delete event destinations and organization subscriptions" }
+  - name: Audit
+    handle: audit
+    parent: amp
+    description: The organization's audit trail
+    actions:
+      - { name: Read, handle: read, description: "Search the organization's audit trail: control-plane changes and agents' gateway calls" }
   - name: Role
     handle: role
     parent: amp

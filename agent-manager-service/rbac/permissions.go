@@ -126,6 +126,13 @@ const (
 	EventsManage Permission = "events:manage"
 )
 
+// Audit permissions — reading the organization's audit trail, granted to
+// Admin only. The trail names who did what across the organization, so read
+// access to it is its own grant, not part of any other read.
+const (
+	AuditRead Permission = "audit:read"
+)
+
 // Role management permissions
 const (
 	RoleCreate Permission = "role:create"

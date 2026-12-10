@@ -46,6 +46,7 @@ var controllerConstructors = []any{
 	controllers.NewEnvironmentController,
 	controllers.NewIdentityController,
 	controllers.NewEventsController,
+	controllers.NewAuditController,
 	controllers.NewLLMProviderTemplateController,
 	controllers.NewLLMProviderController,
 	controllers.NewMCPServerController,

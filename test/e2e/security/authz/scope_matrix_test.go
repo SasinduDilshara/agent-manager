@@ -166,6 +166,10 @@ func guardedRoutes(org string) []guardedRoute {
 		{http.MethodPost, eventsBase + "/destinations/" + absentName + "/rotate-secret", []string{"amp:events:manage"}},
 		{http.MethodDelete, eventsBase + "/subscriptions/" + absentName, []string{"amp:events:manage"}},
 
+		// --- Audit trail: who did what across the organization ----------------
+		// A read with no side effects: the allow case gets 200 and an empty page.
+		{http.MethodGet, "/api/v1/audit-events?limit=1", []string{"amp:audit:read"}},
+
 		// --- LLM and MCP catalog: removal and key revocation ------------------
 		{http.MethodDelete, "/api/v1/llm-provider-templates/" + absentName, []string{"amp:llm_provider_template:delete"}},
 		{http.MethodDelete, "/api/v1/llm-providers/" + absentName, []string{"amp:llm_provider:delete"}},
