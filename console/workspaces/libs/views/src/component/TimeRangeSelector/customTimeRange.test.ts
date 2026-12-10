@@ -42,4 +42,12 @@ describe("customTimeRangeError", () => {
         );
         expect(customTimeRangeError(now, now, now)).toBe("Start must be before end");
     });
+
+    it("takes a longer reach for a page that keeps more, such as the audit trail", () => {
+        const days186 = 186 * 24 * HOUR;
+        expect(customTimeRangeError(ago(MAX_CUSTOM_RANGE_MS + HOUR), now, now, 186))
+            .toBeUndefined();
+        expect(customTimeRangeError(ago(days186 + 1), now, now, 186))
+            .toBe("Start within the last 186 days");
+    });
 });

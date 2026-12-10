@@ -333,6 +333,11 @@ export const rootRouteMap: AppRoute = {
                     index: true,
                     children: {},
                 },
+                audit: {
+                    path: 'audit',
+                    index: true,
+                    children: {},
+                },
                 newProject: {
                     path: 'newProject',
                     index: true,

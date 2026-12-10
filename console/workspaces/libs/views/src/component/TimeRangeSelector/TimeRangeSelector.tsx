@@ -33,7 +33,7 @@ import {
 import { Clock } from "@wso2/oxygen-ui-icons-react";
 import { isValid } from "date-fns";
 import { TraceListTimeRange } from "@agent-management-platform/types";
-import { MAX_CUSTOM_RANGE_MS, customTimeRangeError } from "./customTimeRange";
+import { DEFAULT_MAX_RANGE_DAYS, customTimeRangeError } from "./customTimeRange";
 
 /** Relative ranges offered on the logs, metrics and traces pages. */
 export const TIME_RANGE_OPTIONS = [
@@ -72,6 +72,11 @@ export interface TimeRangeSelectorProps {
     options: Array<{ value: string; label: string }>;
     onPresetChange: (value: string) => void;
     onCustomRangeApply: (startISO: string, endISO: string) => void;
+    /**
+     * How far back a custom range may start, in days. Defaults to 14, the
+     * trace retention; the audit trail keeps longer.
+     */
+    maxRangeDays?: number;
 }
 
 export const TimeRangeSelector: React.FC<TimeRangeSelectorProps> = ({
@@ -81,6 +86,7 @@ export const TimeRangeSelector: React.FC<TimeRangeSelectorProps> = ({
     options,
     onPresetChange,
     onCustomRangeApply,
+    maxRangeDays = DEFAULT_MAX_RANGE_DAYS,
 }) => {
     const anchorRef = useRef<HTMLDivElement>(null);
     const [popoverOpen, setPopoverOpen] = useState(false);
@@ -99,9 +105,9 @@ export const TimeRangeSelector: React.FC<TimeRangeSelectorProps> = ({
     };
 
     const now = new Date();
-    const minStart = new Date(now.getTime() - MAX_CUSTOM_RANGE_MS);
+    const minStart = new Date(now.getTime() - maxRangeDays * 24 * 60 * 60 * 1000);
 
-    const isApplyDisabled = !!customTimeRangeError(draftStart, draftEnd, now);
+    const isApplyDisabled = !!customTimeRangeError(draftStart, draftEnd, now, maxRangeDays);
 
     const handleApply = () => {
         if (isApplyDisabled) return;

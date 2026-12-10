@@ -18,8 +18,11 @@
 
 import { isValid } from "date-fns";
 
-/** How far back a custom range may start: 14 days. */
-export const MAX_CUSTOM_RANGE_MS = 14 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** How far back a custom range may start by default: 14 days, the trace retention. */
+export const DEFAULT_MAX_RANGE_DAYS = 14;
+export const MAX_CUSTOM_RANGE_MS = DEFAULT_MAX_RANGE_DAYS * DAY_MS;
 
 const isValidDate = (d: Date | null): d is Date => isValid(d);
 
@@ -28,10 +31,11 @@ export function customTimeRangeError(
     start: Date | null,
     end: Date | null,
     now = new Date(),
+    maxRangeDays = DEFAULT_MAX_RANGE_DAYS,
 ): string | undefined {
     if (!isValidDate(start) || !isValidDate(end)) return "Enter a start and an end time";
-    if (start.getTime() < now.getTime() - MAX_CUSTOM_RANGE_MS) {
-        return "Start within the last 14 days";
+    if (start.getTime() < now.getTime() - maxRangeDays * DAY_MS) {
+        return `Start within the last ${maxRangeDays} days`;
     }
     if (end > now) return "End can't be in the future";
     if (start >= end) return "Start must be before end";

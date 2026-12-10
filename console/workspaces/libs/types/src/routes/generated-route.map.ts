@@ -314,6 +314,11 @@ export const generatedRouteMap =  {
           "wildPath": "/org/:orgId/events/*",
           "children": {}
         },
+        "audit": {
+          "path": "/org/:orgId/audit",
+          "wildPath": "/org/:orgId/audit/*",
+          "children": {}
+        },
         "newProject": {
           "path": "/org/:orgId/newProject",
           "wildPath": "/org/:orgId/newProject/*",
