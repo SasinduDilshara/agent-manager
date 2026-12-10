@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -35,6 +36,11 @@ import (
 )
 
 var auditQueryNow = time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+
+const (
+	auditTestOrg  = "0190a000-0000-7000-8000-000000000001"
+	auditOtherOrg = "0190a000-0000-7000-8000-000000000002"
+)
 
 func newTestAuditQueryService(repo repositories.AuditRepository) *auditQueryService {
 	svc := NewAuditQueryService(repo, config.Config{Audit: config.AuditConfig{
@@ -53,7 +59,7 @@ func cpRow(at time.Time, action, outcome string) models.AuditEventRow {
 
 func gwRow(at time.Time, category, action, outcome string) models.AuditTrafficEventRow {
 	return models.AuditTrafficEventRow{
-		ID: uuid.Must(uuid.NewV7()).String(), OrgID: "ou-1", OccurredAt: at, GatewayID: "gw-1",
+		ID: uuid.Must(uuid.NewV7()).String(), OrgID: auditTestOrg, OccurredAt: at, GatewayID: "gw-1",
 		Category: category, Action: action, Outcome: outcome, ActorType: "agent",
 	}
 }
@@ -116,7 +122,7 @@ func TestAuditQuery_MergesBothTablesInTimeOrderAndPages(t *testing.T) {
 	svc := newTestAuditQueryService(fakeAuditStore(cp, gw))
 	ctx := auditableCtx(t)
 
-	page, err := svc.ListEvents(ctx, AuditQuery{OUID: "ou-1", Limit: 3})
+	page, err := svc.ListEvents(ctx, AuditQuery{OUID: auditTestOrg, Limit: 3})
 	require.NoError(t, err)
 	require.Len(t, page.Events, 3)
 	assert.Equal(t, []string{"llm:chat", "agent:update", "mcp:tools/call"},
@@ -128,7 +134,7 @@ func TestAuditQuery_MergesBothTablesInTimeOrderAndPages(t *testing.T) {
 	require.True(t, page.NextCursor.IsSet())
 	require.NotNil(t, page.NextCursor.Get())
 
-	next, err := svc.ListEvents(ctx, AuditQuery{OUID: "ou-1", Limit: 3, Cursor: *page.NextCursor.Get()})
+	next, err := svc.ListEvents(ctx, AuditQuery{OUID: auditTestOrg, Limit: 3, Cursor: *page.NextCursor.Get()})
 	require.NoError(t, err)
 	require.Len(t, next.Events, 1)
 	assert.Equal(t, "agent:create", next.Events[0].Action)
@@ -140,20 +146,20 @@ func TestAuditQuery_ReadsOnlyTheTablesItsFiltersCanMatch(t *testing.T) {
 	ctx := auditableCtx(t)
 
 	repo := fakeAuditStore(nil, nil)
-	_, err := newTestAuditQueryService(repo).ListEvents(ctx, AuditQuery{OUID: "ou-1", Categories: []string{"OPERATIONAL"}})
+	_, err := newTestAuditQueryService(repo).ListEvents(ctx, AuditQuery{OUID: auditTestOrg, Categories: []string{"OPERATIONAL"}})
 	require.NoError(t, err)
 	assert.Len(t, repo.QueryAuditEventsCalls(), 1)
 	assert.Empty(t, repo.QueryTrafficEventsCalls(), "OPERATIONAL is the control plane alone")
 
 	repo = fakeAuditStore(nil, nil)
-	_, err = newTestAuditQueryService(repo).ListEvents(ctx, AuditQuery{OUID: "ou-1", Categories: []string{"llm", "MCP"}})
+	_, err = newTestAuditQueryService(repo).ListEvents(ctx, AuditQuery{OUID: auditTestOrg, Categories: []string{"llm", "MCP"}})
 	require.NoError(t, err)
 	assert.Empty(t, repo.QueryAuditEventsCalls())
 	require.Len(t, repo.QueryTrafficEventsCalls(), 1)
 	assert.Equal(t, []string{"LLM", "MCP"}, repo.QueryTrafficEventsCalls()[0].Q.Categories)
 
 	repo = fakeAuditStore(nil, nil)
-	_, err = newTestAuditQueryService(repo).ListEvents(ctx, AuditQuery{OUID: "ou-1", Outcomes: []string{"started"}})
+	_, err = newTestAuditQueryService(repo).ListEvents(ctx, AuditQuery{OUID: auditTestOrg, Outcomes: []string{"started"}})
 	require.NoError(t, err)
 	assert.Empty(t, repo.QueryTrafficEventsCalls(), "a gateway record is never STARTED")
 	assert.Equal(t, []string{"unknown"}, repo.QueryAuditEventsCalls()[0].Q.Outcomes)
@@ -163,12 +169,12 @@ func TestAuditQuery_PassesFiltersToTheStore(t *testing.T) {
 	repo := fakeAuditStore(nil, nil)
 	start := auditQueryNow.Add(-2 * time.Hour)
 	_, err := newTestAuditQueryService(repo).ListEvents(auditableCtx(t), AuditQuery{
-		OUID: "ou-1", Start: start, Agents: []string{"p1/bot", "solo"}, Project: " p1 ",
+		OUID: auditTestOrg, Start: start, Agents: []string{"p1/bot", "solo"}, Project: " p1 ",
 		Environment: "default", Outcomes: []string{"denied", "FAILED"}, Actor: "alice", Search: "gpt",
 	})
 	require.NoError(t, err)
 	q := repo.QueryAuditEventsCalls()[0].Q
-	assert.Equal(t, "ou-1", q.OrgID)
+	assert.Equal(t, auditTestOrg, q.OrgID)
 	assert.Equal(t, start, q.Start)
 	assert.Equal(t, auditQueryNow, q.End)
 	assert.Equal(t, []repositories.AuditAgentFilter{{Project: "p1", Name: "bot"}, {Name: "solo"}}, q.Agents)
@@ -186,13 +192,13 @@ func TestAuditQuery_TotalCountsOnlyTheSelectedCategoriesAndSaysWhenItIsALowerBou
 	repo.CountTrafficEventsFunc = func(context.Context, repositories.AuditStoreQuery, int) (map[string]int64, error) {
 		return map[string]int64{"LLM": auditCountCap, "MCP": 3, "A2A": 0, "OTHER": 1}, nil
 	}
-	resp, err := newTestAuditQueryService(repo).ListEvents(auditableCtx(t), AuditQuery{OUID: "ou-1", Categories: []string{"MCP", "OPERATIONAL"}})
+	resp, err := newTestAuditQueryService(repo).ListEvents(auditableCtx(t), AuditQuery{OUID: auditTestOrg, Categories: []string{"MCP", "OPERATIONAL"}})
 	require.NoError(t, err)
 	assert.Equal(t, int64(10), resp.Total)
 	assert.Equal(t, "eq", resp.TotalRelation)
 	assert.Equal(t, int64(auditCountCap), resp.CategoryCounts.LLM, "category counts keep every category")
 
-	resp, err = newTestAuditQueryService(repo).ListEvents(auditableCtx(t), AuditQuery{OUID: "ou-1"})
+	resp, err = newTestAuditQueryService(repo).ListEvents(auditableCtx(t), AuditQuery{OUID: auditTestOrg})
 	require.NoError(t, err)
 	assert.Equal(t, "gte", resp.TotalRelation)
 }
@@ -212,7 +218,7 @@ func TestAuditQuery_RefusesInvalidQueries(t *testing.T) {
 	for name, q := range cases {
 		t.Run(name, func(t *testing.T) {
 			repo := &repomocks.AuditRepositoryMock{} // the store must not be reached
-			q.OUID = "ou-1"
+			q.OUID = auditTestOrg
 			_, err := newTestAuditQueryService(repo).ListEvents(auditableCtx(t), q)
 			require.ErrorIs(t, err, ErrAuditInvalidQuery)
 			assert.Equal(t, http.StatusBadRequest, AuditQueryStatus(err))
@@ -220,7 +226,7 @@ func TestAuditQuery_RefusesInvalidQueries(t *testing.T) {
 	}
 	// An agent or project lifts the bound on substring searches.
 	_, err := newTestAuditQueryService(fakeAuditStore(nil, nil)).ListEvents(auditableCtx(t), AuditQuery{
-		OUID: "ou-1", Search: "x", Project: "p1", Start: auditQueryNow.Add(-40 * 24 * time.Hour),
+		OUID: auditTestOrg, Search: "x", Project: "p1", Start: auditQueryNow.Add(-40 * 24 * time.Hour),
 	})
 	require.NoError(t, err)
 }
@@ -246,13 +252,13 @@ func TestAuditQuery_RateLimitsPerOrganization(t *testing.T) {
 	svc.limiter = newAuditOrgLimiter(1)
 	ctx := auditableCtx(t)
 	for range 5 { // the burst
-		_, err := svc.ListEvents(ctx, AuditQuery{OUID: "ou-1"})
+		_, err := svc.ListEvents(ctx, AuditQuery{OUID: auditTestOrg})
 		require.NoError(t, err)
 	}
-	_, err := svc.ListEvents(ctx, AuditQuery{OUID: "ou-1"})
+	_, err := svc.ListEvents(ctx, AuditQuery{OUID: auditTestOrg})
 	require.ErrorIs(t, err, ErrAuditRateLimited)
 	assert.Equal(t, http.StatusTooManyRequests, AuditQueryStatus(err))
-	_, err = svc.ListEvents(ctx, AuditQuery{OUID: "ou-2"})
+	_, err = svc.ListEvents(ctx, AuditQuery{OUID: auditOtherOrg})
 	require.NoError(t, err, "another organization has its own budget")
 }
 
@@ -264,14 +270,14 @@ func TestAuditQuery_ATimedOutSearchIs503AndAStoreErrorIs500(t *testing.T) {
 	}
 	svc := newTestAuditQueryService(repo)
 	svc.timeout = 10 * time.Millisecond
-	_, err := svc.ListEvents(auditableCtx(t), AuditQuery{OUID: "ou-1"})
+	_, err := svc.ListEvents(auditableCtx(t), AuditQuery{OUID: auditTestOrg})
 	require.ErrorIs(t, err, ErrAuditQueryTimeout)
 	assert.Equal(t, http.StatusServiceUnavailable, AuditQueryStatus(err))
 
 	repo.QueryAuditEventsFunc = func(context.Context, repositories.AuditStoreQuery) ([]models.AuditEventRow, error) {
 		return nil, errors.New("no such table: audit_events")
 	}
-	_, err = newTestAuditQueryService(repo).ListEvents(auditableCtx(t), AuditQuery{OUID: "ou-1"})
+	_, err = newTestAuditQueryService(repo).ListEvents(auditableCtx(t), AuditQuery{OUID: auditTestOrg})
 	require.Error(t, err)
 	assert.Equal(t, http.StatusInternalServerError, AuditQueryStatus(err))
 }
@@ -282,7 +288,7 @@ func TestAuditQuery_EveryReadIsRecordedOnce(t *testing.T) {
 	svc := newTestAuditQueryService(fakeAuditStore(
 		[]models.AuditEventRow{cpRow(auditQueryNow.Add(-time.Minute), "agent:update", "success")}, nil))
 	_, err := svc.ListEvents(ctx, AuditQuery{
-		OUID: "ou-1", Agents: []string{"p1/bot"}, Search: "gpt", Cursor: "",
+		OUID: auditTestOrg, Agents: []string{"p1/bot"}, Search: "gpt", Cursor: "",
 	})
 	require.NoError(t, err)
 	got := rec.of(audit.ActionAuditRead)
@@ -296,7 +302,7 @@ func TestAuditQuery_EveryReadIsRecordedOnce(t *testing.T) {
 	assert.Equal(t, false, e.Details["cursorUsed"])
 	assert.True(t, scope.Suppressed(), "the read record stands in for the route's envelope")
 
-	svc.RecordRejectedRead(ctx, AuditQuery{OUID: "ou-1"}, &AuditParamError{Param: "limit", Message: "bad limit"})
+	svc.RecordRejectedRead(ctx, AuditQuery{OUID: auditTestOrg}, &AuditParamError{Param: "limit", Message: "bad limit"})
 	got = rec.of(audit.ActionAuditRead)
 	require.Len(t, got, 2)
 	assert.Equal(t, "limit", got[1].Details["rejectedParameter"])
@@ -330,7 +336,7 @@ func TestAuditEventView_TrafficRecord(t *testing.T) {
 	assert.Equal(t, "SendMessage", e.A2a.Get().GetOperation())
 	assert.Equal(t, "failed", e.A2a.Get().AdditionalProperties["taskState"])
 	assert.Equal(t, "bot-llm", e.Resource.Name)
-	assert.Equal(t, "ou-1", e.Gateway.Get().Organization)
+	assert.Equal(t, auditTestOrg, e.Gateway.Get().Organization)
 	assert.Equal(t, float64(403), e.Raw["status"])
 }
 
@@ -353,3 +359,51 @@ func TestAuditEventView_ControlPlaneRecord(t *testing.T) {
 }
 
 func auditIntPtr(v int) *int { return &v }
+
+// Records of both tables at the same instant page by id, as both tables are
+// ordered: no record is skipped or shown twice across pages.
+func TestAuditQuery_PagesRecordsOfBothTablesAtTheSameInstant(t *testing.T) {
+	at := auditQueryNow.Add(-time.Minute)
+	cp := []models.AuditEventRow{cpRow(at, "agent:update", "success"), cpRow(at, "agent:delete", "success")}
+	gw := []models.AuditTrafficEventRow{gwRow(at, "LLM", "llm:chat", "success"), gwRow(at, "MCP", "mcp:tools/call", "success")}
+	// The store returns each table newest first, then by id descending.
+	sortDesc := func() {
+		if cp[0].ID < cp[1].ID {
+			cp[0], cp[1] = cp[1], cp[0]
+		}
+		if gw[0].ID < gw[1].ID {
+			gw[0], gw[1] = gw[1], gw[0]
+		}
+	}
+	sortDesc()
+	svc := newTestAuditQueryService(fakeAuditStore(cp, gw))
+	ctx := auditableCtx(t)
+	seen := map[string]bool{}
+	cursor := ""
+	for page := 0; page < 4; page++ {
+		resp, err := svc.ListEvents(ctx, AuditQuery{OUID: auditTestOrg, Limit: 1, Cursor: cursor})
+		require.NoError(t, err)
+		require.Len(t, resp.Events, 1)
+		id := resp.Events[0].Id
+		assert.False(t, seen[id], "shown twice: %s", id)
+		seen[id] = true
+		if page < 3 {
+			require.NotNil(t, resp.NextCursor.Get())
+			cursor = *resp.NextCursor.Get()
+		} else {
+			assert.Nil(t, resp.NextCursor.Get())
+		}
+	}
+	assert.Len(t, seen, 4)
+}
+
+func TestAuditQuery_TakesTheOrganizationInItsCanonicalForm(t *testing.T) {
+	repo := fakeAuditStore(nil, nil)
+	_, err := newTestAuditQueryService(repo).ListEvents(auditableCtx(t), AuditQuery{OUID: strings.ToUpper(auditTestOrg)})
+	require.NoError(t, err)
+	assert.Equal(t, auditTestOrg, repo.QueryAuditEventsCalls()[0].Q.OrgID)
+
+	_, err = newTestAuditQueryService(fakeAuditStore(nil, nil)).ListEvents(auditableCtx(t), AuditQuery{OUID: "acme"})
+	require.Error(t, err)
+	assert.Equal(t, http.StatusInternalServerError, AuditQueryStatus(err), "not a caller error")
+}

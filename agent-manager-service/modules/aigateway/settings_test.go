@@ -79,10 +79,12 @@ func TestGatewayInitWritesOnlySecrets(t *testing.T) {
 		}
 		return err
 	}))
-	assert.Equal(t, []string{gwinit.RegistrationTokenFile}, files)
-	info, err := os.Stat(filepath.Join(dir, gwinit.RegistrationTokenFile))
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+	assert.ElementsMatch(t, []string{gwinit.RegistrationTokenFile, gwinit.TrafficLogFingerprintKeyFile}, files)
+	for _, f := range files {
+		info, err := os.Stat(filepath.Join(dir, f))
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), f)
+	}
 
 	for _, s := range (module{}).Manifest().Settings {
 		assert.NotContains(t, []string{

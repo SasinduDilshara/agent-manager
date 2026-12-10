@@ -119,6 +119,13 @@ func (q *AuditQuery) Normalize(now time.Time) error {
 		// reach the store, where a missing scope would mean no scope.
 		return errors.New("audit query: missing organization scope")
 	}
+	org, err := uuid.Parse(q.OUID)
+	if err != nil {
+		// An organization is its callers' ouId, always a UUID; the sinks store
+		// its canonical form.
+		return errors.New("audit query: the organization is not an organization id")
+	}
+	q.OUID = org.String()
 	if q.End.IsZero() {
 		q.End = now
 	}
@@ -138,7 +145,6 @@ func (q *AuditQuery) Normalize(now time.Time) error {
 		return invalidAuditQuery("limit must be between 1 and %d", AuditMaxLimit)
 	}
 
-	var err error
 	if q.Categories, err = normalizeEnumList("category", q.Categories, AuditCategories); err != nil {
 		return err
 	}

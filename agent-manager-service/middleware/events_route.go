@@ -82,7 +82,8 @@ func withRouteEvent(publisher events.Publisher, meta audit.RouteMeta, eventType 
 			if ae.OUID == "" {
 				return
 			}
-			project := requestProject(r)
+			// Events keep reading the query as before: an event names the project its route acts in.
+			project := requestProject(r, true)
 			if project == "" {
 				project = notes.Project()
 			}

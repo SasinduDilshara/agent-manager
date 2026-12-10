@@ -150,3 +150,33 @@ func TestAuditTrafficRecorder_ReportsAStoreFailure(t *testing.T) {
 func TestNoAuditTrafficRecorder_KeepsNothing(t *testing.T) {
 	assert.NoError(t, NoAuditTrafficRecorder().Record(context.Background(), []audittrafficv1.Record{{}}))
 }
+
+// A gateway's caller chooses some of what a line says: a NUL in it must not
+// make PostgreSQL refuse the batch, and a credential echoed in it must not be
+// kept, in the columns, the details or the line as stored.
+func TestAuditTrafficRecorder_CleansWhatAGatewayCallerControls(t *testing.T) {
+	var stored []models.AuditTrafficEventRow
+	repo := &repomocks.AuditRepositoryMock{
+		InsertTrafficEventsFunc: func(_ context.Context, rows []models.AuditTrafficEventRow) error {
+			stored = rows
+			return nil
+		},
+	}
+	rec := validTrafficRecord()
+	rec.MCP = &audittrafficv1.MCP{Tool: "get\x00weather", Method: "tools/call"}
+	rec.Raw = json.RawMessage(`{"component":"pol","mcp":{"name":"get\u0000weather"},` +
+		`"error":{"errorMessage":"upstream said Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJlc2lnbmF0dXJl"}}`)
+	require.NoError(t, NewAuditTrafficRecorder(repo).Record(context.Background(), []audittrafficv1.Record{rec}))
+	require.Len(t, stored, 1)
+	row := stored[0]
+	assert.Equal(t, "getweather", *row.MCPTool)
+	require.NotNil(t, row.Raw)
+	assert.NotContains(t, *row.Raw, `\u0000`)
+	assert.NotContains(t, *row.Raw, "eyJhbGciOiJIUzI1NiJ9")
+	assert.True(t, json.Valid([]byte(*row.Raw)))
+	assert.NotContains(t, *row.Details, `\u0000`)
+
+	rec.Raw = json.RawMessage(`["not", "an", "object"]`)
+	require.NoError(t, NewAuditTrafficRecorder(repo).Record(context.Background(), []audittrafficv1.Record{rec}))
+	assert.Nil(t, stored[0].Raw, "only an object is kept")
+}

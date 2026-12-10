@@ -221,7 +221,8 @@ func agent(l *Line, cat string, actorAgent *AgentRef, idx *Index) (*AgentRef, bo
 }
 
 // requestPath is the request's path without its query: operation.path when
-// the gateway logged it, else the path part of target.destination.
+// the gateway logged it, else the path part of target.destination. The relay
+// has already cut queries (scrub); this keeps record safe on its own.
 func requestPath(l *Line) string {
 	p := ""
 	if l.Operation != nil {

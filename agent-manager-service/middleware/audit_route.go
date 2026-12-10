@@ -76,7 +76,7 @@ func WithAudit(recorder audit.Recorder, meta audit.RouteMeta) func(http.HandlerF
 			audit.AnnotateAgent(ctx, r.PathValue(utils.PathParamAgentName))
 			var scopeOpts []audit.Option
 			if meta.ScopeFromPath {
-				scopeOpts = pathScope(r)
+				scopeOpts = pathScope(r, meta)
 			}
 
 			var attempt *audit.Attempt
@@ -404,14 +404,23 @@ func responseIdentity(body []byte) (id, name string) {
 	return id, name
 }
 
-// pathScope names the project and environment a module route acts on from
-// its path parameters, or the project and environment query parameters.
-func pathScope(r *http.Request) []audit.Option {
+// pathScope names the project and environment a route acts on from its path
+// parameters. A module route also reads the project and environment query
+// parameters, which its operations take in place of a path segment. A core
+// route reads the project query parameter only when its path names an agent
+// (/agents/{agentName}?project=), the one place the core's API names a project
+// that way, so a caller cannot label any other core route's record with a
+// project of its choosing.
+func pathScope(r *http.Request, meta audit.RouteMeta) []audit.Option {
 	var opts []audit.Option
-	if p := requestProject(r); p != "" {
+	fromQuery := meta.ScopeFromQuery || r.PathValue(utils.PathParamAgentName) != ""
+	if p := requestProject(r, fromQuery); p != "" {
 		opts = append(opts, audit.Project(p))
 	}
-	env := r.URL.Query().Get("environment")
+	env := ""
+	if meta.ScopeFromQuery {
+		env = r.URL.Query().Get("environment")
+	}
 	for _, name := range []string{"envName", "envID", "environmentId"} {
 		if v := r.PathValue(name); v != "" {
 			env = v
@@ -424,10 +433,14 @@ func pathScope(r *http.Request) []audit.Option {
 	return opts
 }
 
-// requestProject is the project a request names, in its path or else its query.
-func requestProject(r *http.Request) string {
+// requestProject is the project a request names in its path, or else, when
+// fromQuery, in its query.
+func requestProject(r *http.Request, fromQuery bool) string {
 	if p := r.PathValue(utils.PathParamProjName); p != "" {
 		return p
+	}
+	if !fromQuery {
+		return ""
 	}
 	return r.URL.Query().Get(utils.QueryParamProject)
 }

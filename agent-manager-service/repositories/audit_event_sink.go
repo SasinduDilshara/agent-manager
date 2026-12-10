@@ -61,7 +61,12 @@ func (s *auditEventSink) Write(ctx context.Context, events []audit.Event) error 
 		}
 		rows = append(rows, row)
 	}
-	if err := s.db.WithContext(ctx).CreateInBatches(rows, auditInsertBatch).Error; err != nil {
+	// One transaction a batch: GORM runs each chunk of CreateInBatches on its
+	// own when the default transaction is skipped (GORM_SKIP_DEFAULT_TRANSACTION).
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return tx.CreateInBatches(rows, auditInsertBatch).Error
+	})
+	if err != nil {
 		return fmt.Errorf("audit database sink: writing %d records: %w", len(rows), err)
 	}
 	return nil

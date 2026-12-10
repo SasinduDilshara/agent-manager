@@ -111,7 +111,13 @@ func (r *auditRepository) InsertTrafficEvents(ctx context.Context, rows []models
 	for i := range rows {
 		fitted[i] = fitTrafficRow(rows[i])
 	}
-	if err := r.db.WithContext(ctx).CreateInBatches(fitted, auditInsertBatch).Error; err != nil {
+	// One transaction a batch, so a failed batch stores none of it and the
+	// gateway's retry stores it once: GORM runs each chunk of CreateInBatches
+	// on its own when the default transaction is skipped.
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return tx.CreateInBatches(fitted, auditInsertBatch).Error
+	})
+	if err != nil {
 		return fmt.Errorf("storing %d gateway traffic records: %w", len(rows), err)
 	}
 	return nil

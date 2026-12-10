@@ -324,6 +324,7 @@ CREATE INDEX idx_audit_events_org_id_actor_id_occurred_at ON audit_events (org_i
 CREATE INDEX idx_audit_events_org_id_resource_type_resource_id_occurred_at ON audit_events (org_id, resource_type, resource_id, occurred_at);
 CREATE INDEX idx_audit_events_org_id_action_occurred_at ON audit_events (org_id, action, occurred_at);
 CREATE INDEX idx_audit_events_org_id_agent_name_occurred_at ON audit_events (org_id, agent_name, occurred_at);
+CREATE INDEX idx_audit_events_occurred_at ON audit_events (occurred_at);
 CREATE TABLE audit_traffic_events (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -368,6 +369,7 @@ CREATE INDEX idx_audit_traffic_events_org_id_occurred_at_id ON audit_traffic_eve
 CREATE INDEX idx_audit_traffic_events_org_id_agent_name_occurred_at ON audit_traffic_events (org_id, agent_name, occurred_at);
 CREATE INDEX idx_audit_traffic_events_org_id_project_name_occurred_at ON audit_traffic_events (org_id, project_name, occurred_at);
 CREATE INDEX idx_audit_traffic_events_org_id_category_occurred_at ON audit_traffic_events (org_id, category, occurred_at);
+CREATE INDEX idx_audit_traffic_events_occurred_at ON audit_traffic_events (occurred_at);
 CREATE TABLE usage_events (
     id UUID NOT NULL,
     org_id UUID,
@@ -1025,7 +1027,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     applied_at TIMESTAMP NOT NULL,
     PRIMARY KEY (component, version)
 );
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '29fad6f7eb1759f44cd2163331103a25111c452a9aa0647d4e986497eb2e8488', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', 'a41d562adfc826cd6c107f31c71f6612690846779ab7c5fdcb2d59cce0077fa6', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '22235500434a9187e993b578d9213ba06e5322ba3b56c06aba376bb38e20b05b', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', 'c8efe4448c8fbacbf0d3104fb39114d768b4a3fb38f5779d956ece8535eef9b1', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);

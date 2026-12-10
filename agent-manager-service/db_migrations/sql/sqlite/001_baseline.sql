@@ -346,6 +346,7 @@ CREATE INDEX idx_audit_events_org_id_actor_id_occurred_at ON audit_events (org_i
 CREATE INDEX idx_audit_events_org_id_resource_type_resource_id_occurred_at ON audit_events (org_id, resource_type, resource_id, occurred_at);
 CREATE INDEX idx_audit_events_org_id_action_occurred_at ON audit_events (org_id, action, occurred_at);
 CREATE INDEX idx_audit_events_org_id_agent_name_occurred_at ON audit_events (org_id, agent_name, occurred_at);
+CREATE INDEX idx_audit_events_occurred_at ON audit_events (occurred_at);
 
 CREATE TABLE audit_traffic_events (
     id TEXT NOT NULL,
@@ -393,6 +394,7 @@ CREATE INDEX idx_audit_traffic_events_org_id_occurred_at_id ON audit_traffic_eve
 CREATE INDEX idx_audit_traffic_events_org_id_agent_name_occurred_at ON audit_traffic_events (org_id, agent_name, occurred_at);
 CREATE INDEX idx_audit_traffic_events_org_id_project_name_occurred_at ON audit_traffic_events (org_id, project_name, occurred_at);
 CREATE INDEX idx_audit_traffic_events_org_id_category_occurred_at ON audit_traffic_events (org_id, category, occurred_at);
+CREATE INDEX idx_audit_traffic_events_occurred_at ON audit_traffic_events (occurred_at);
 
 CREATE TABLE usage_events (
     id TEXT NOT NULL,

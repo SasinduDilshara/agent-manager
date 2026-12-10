@@ -373,3 +373,20 @@ func TestDenialsAndFailures(t *testing.T) {
 	assert.Contains(t, denied.Summary, "denied by pii-guard")
 	assert.Equal(t, "pii-guard", denied.Decision.DeniedBy.Policy)
 }
+
+// The line as kept has no query string, where keys travel, and none of the
+// free-form properties custom policies attach.
+func TestRelayKeepsNoQueryOrPropertiesInTheLine(t *testing.T) {
+	r := ingestOne(t, map[string]any{
+		"status":     200,
+		"operation":  map[string]any{"method": "POST", "path": "/bot-llm/chat/completions?api_key=sk-secret-value"},
+		"target":     map[string]any{"destination": "api.example.com/v1/chat?key=upstream-secret"},
+		"mcp":        map[string]any{"resourceUri": "file:///notes?token=mcp-secret"},
+		"properties": map[string]any{"custom": "anything a policy set"},
+	})
+	raw := string(r.Raw)
+	for _, gone := range []string{"sk-secret-value", "upstream-secret", "mcp-secret", "anything a policy set", "properties"} {
+		assert.NotContains(t, raw, gone)
+	}
+	assert.Contains(t, raw, `"path":"/bot-llm/chat/completions"`)
+}

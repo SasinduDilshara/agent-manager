@@ -273,3 +273,17 @@ func TestCoalescedRouteRecordsEachStatusClass(t *testing.T) {
 	assert.Equal(t, audit.OutcomeSuccess, rec.events[0].Outcome)
 	assert.Equal(t, audit.OutcomeDeny, rec.events[1].Outcome)
 }
+
+// A core route's project is its path's; only an agent route, whose project is
+// a query parameter by design, reads the query. A caller cannot label another
+// core route's record with a project of its choosing.
+func TestCoreRouteTakesItsProjectFromThePathNotTheQuery(t *testing.T) {
+	e := serveRouted(t, "POST /llm-providers", rbac.LLMProviderCreate, http.MethodPost,
+		"/llm-providers?project=chosen&environment=prod", `{}`, writeJSON(http.StatusBadRequest, `{}`))
+	assert.Empty(t, e.ProjectName)
+	assert.Empty(t, e.Environment)
+
+	e = serveRouted(t, "DELETE /projects/{projName}", rbac.ProjectDelete, http.MethodDelete,
+		"/projects/p1?project=other", ``, writeJSON(http.StatusConflict, `{}`))
+	assert.Equal(t, "p1", e.ProjectName, "the path wins")
+}

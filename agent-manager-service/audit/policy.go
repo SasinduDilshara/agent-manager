@@ -61,6 +61,10 @@ type RouteMeta struct {
 	// acted on, and a core route's envelope, which no handler writes, names
 	// nothing else.
 	ScopeFromPath bool
+	// ScopeFromQuery also reads the project and environment query
+	// parameters, for module routes, whose operations take them in place of
+	// a path segment.
+	ScopeFromQuery bool
 }
 
 var pathParamPattern = regexp.MustCompile(`\{([^}]+)\}`)
@@ -125,16 +129,17 @@ type RoutePolicy struct {
 func NewRouteMetaWithPolicy(pattern string, params []string, perms []rbac.Permission, surface Surface, p RoutePolicy) RouteMeta {
 	method, path := splitPattern(pattern)
 	meta := RouteMeta{
-		Pattern:       pattern,
-		Method:        method,
-		Path:          path,
-		Params:        params,
-		Perms:         perms,
-		Audited:       shouldAudit(method, path) || p.Read || p.FailClosed,
-		Surface:       surface,
-		Coalesce:      p.Coalesce,
-		FailClosed:    p.FailClosed,
-		ScopeFromPath: true,
+		Pattern:        pattern,
+		Method:         method,
+		Path:           path,
+		Params:         params,
+		Perms:          perms,
+		Audited:        shouldAudit(method, path) || p.Read || p.FailClosed,
+		Surface:        surface,
+		Coalesce:       p.Coalesce,
+		FailClosed:     p.FailClosed,
+		ScopeFromPath:  true,
+		ScopeFromQuery: true,
 	}
 	if !meta.Audited {
 		return meta

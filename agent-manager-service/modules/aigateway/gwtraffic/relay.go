@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -193,11 +194,39 @@ func pin(raw []byte, gw Gateway, now time.Time) (parsedLine, bool) {
 		claimed = l.Gateway.Environment
 	}
 	l.Gateway = &LineGateway{ID: gw.ID, Organization: gw.OrgID, Environment: gw.environment(claimed)}
+	scrub(l)
 	out, err := json.Marshal(l)
 	if err != nil || len(out) > maxStored {
 		return parsedLine{}, false
 	}
 	return parsedLine{line: l, at: at, raw: out}, true
+}
+
+// scrub removes from a line what the trail must not keep: a URL's query and
+// fragment, where an API key or token often travels (the request path, the
+// upstream destination, an MCP resource URI), and the free-form properties
+// custom policies attach. The core masks credential-shaped text in what is
+// left (audit.traffic/v1).
+func scrub(l *Line) {
+	if l.Operation != nil {
+		l.Operation.Path = withoutQuery(l.Operation.Path)
+		l.Operation.PathTemplate = withoutQuery(l.Operation.PathTemplate)
+	}
+	if l.Target != nil {
+		l.Target.Destination = withoutQuery(l.Target.Destination)
+	}
+	if l.MCP != nil {
+		l.MCP.ResourceURI = withoutQuery(l.MCP.ResourceURI)
+	}
+	l.Properties = nil
+}
+
+// withoutQuery cuts a path or URL at its query or fragment.
+func withoutQuery(s string) string {
+	if i := strings.IndexAny(s, "?#"); i >= 0 {
+		return s[:i]
+	}
+	return s
 }
 
 // limits bounds what the relay accepts, per gateway and in total: each

@@ -17,11 +17,13 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 
@@ -206,13 +208,82 @@ func auditTrafficRow(rec *audittrafficv1.Record) (models.AuditTrafficEventRow, e
 	if err != nil {
 		return models.AuditTrafficEventRow{}, fmt.Errorf("encoding details: %s", err.Error())
 	}
-	detailsText := string(b)
-	row.Details = &detailsText
-	if len(rec.Raw) > 0 && len(rec.Raw) <= auditTrafficRawMax && json.Valid(rec.Raw) {
-		raw := string(rec.Raw)
-		row.Raw = &raw
+	if cleaned, ok := cleanJSON(b); ok {
+		detailsText := string(cleaned)
+		row.Details = &detailsText
 	}
+	if len(rec.Raw) > 0 && len(rec.Raw) <= auditTrafficRawMax {
+		if cleaned, ok := cleanJSON(rec.Raw); ok {
+			raw := string(cleaned)
+			row.Raw = &raw
+		}
+	}
+	cleanRowText(&row)
 	return row, nil
+}
+
+// cleanJSON re-encodes a JSON object with every string, key and value, free
+// of control characters (PostgreSQL refuses a NUL in JSONB, and a NUL in one
+// call's tool name must not block a gateway's whole batch) and with
+// credential-shaped text masked: a gateway's error text can echo an
+// upstream's reply. Anything that is not a JSON object is dropped.
+func cleanJSON(b []byte) ([]byte, bool) {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var v map[string]any
+	if err := dec.Decode(&v); err != nil {
+		return nil, false
+	}
+	out, err := json.Marshal(cleanValue(v))
+	if err != nil {
+		return nil, false
+	}
+	return out, true
+}
+
+func cleanValue(v any) any {
+	switch t := v.(type) {
+	case string:
+		return audit.MaskSecretShaped(stripControl(t))
+	case map[string]any:
+		m := make(map[string]any, len(t))
+		for k, val := range t {
+			m[stripControl(k)] = cleanValue(val)
+		}
+		return m
+	case []any:
+		for i := range t {
+			t[i] = cleanValue(t[i])
+		}
+		return t
+	default:
+		return v
+	}
+}
+
+// stripControl drops control characters, NUL among them.
+func stripControl(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+// cleanRowText strips control characters from every text column: a NUL from
+// a gateway's caller would make PostgreSQL refuse the whole batch.
+func cleanRowText(r *models.AuditTrafficEventRow) {
+	for _, p := range []**string{
+		&r.GatewayEventID, &r.EnvironmentName, &r.ActorID, &r.ActorDisplay, &r.AuthMethod, &r.ClientID,
+		&r.TokenID, &r.AgentName, &r.ProjectName, &r.APIKind, &r.APIID, &r.APIName, &r.Model, &r.RequestModel,
+		&r.MCPMethod, &r.MCPTool, &r.DeniedPolicy, &r.A2AOperation, &r.CorrelationID, &r.SourceIP, &r.UserAgent,
+	} {
+		if *p != nil {
+			*p = optString(stripControl(**p))
+		}
+	}
+	r.Action = stripControl(r.Action)
 }
 
 // stripQuery cuts a path at its query or fragment.
