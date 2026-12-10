@@ -12,7 +12,9 @@
 # (required); GATEWAY_LISTENER_PORT (19080); GATEWAY_THUNDER_ISSUER and
 # GATEWAY_THUNDER_JWKS_URL (optional, together: they seed the
 # ThunderKeyManager key manager); GATEWAY_ADMIN_PASSWORD (generated and kept
-# when unset); GATEWAY_FILE_OWNER (uid:gid, 10001:10001).
+# when unset); GATEWAY_FILE_OWNER (uid:gid, 10001:10001); GATEWAY_TRAFFIC_LOGGING
+# (true: post a traffic-log line per request to amp-api for the audit trail,
+# fingerprinting API keys with the key amp init writes; false: none).
 set -eu
 umask 077
 
@@ -23,6 +25,12 @@ GATEWAY_LISTENER_PORT=${GATEWAY_LISTENER_PORT:-19080}
 GATEWAY_THUNDER_ISSUER=${GATEWAY_THUNDER_ISSUER:-}
 GATEWAY_THUNDER_ISSUER=${GATEWAY_THUNDER_ISSUER%/}
 GATEWAY_THUNDER_JWKS_URL=${GATEWAY_THUNDER_JWKS_URL:-}
+GATEWAY_TRAFFIC_LOGGING=${GATEWAY_TRAFFIC_LOGGING:-true}
+case "$GATEWAY_TRAFFIC_LOGGING" in
+  true) ;;
+  false) GATEWAY_TRAFFIC_LOGGING= ;;
+  *) echo "gateway-config: GATEWAY_TRAFFIC_LOGGING: \"$GATEWAY_TRAFFIC_LOGGING\" is not true or false" >&2; exit 1 ;;
+esac
 
 fail() { echo "gateway-config: $*" >&2; exit 1; }
 
@@ -90,8 +98,21 @@ settle "$cert_file"
 
 GATEWAY_REGISTRATION_TOKEN=$(tr -d '\r\n' <"$OUT_DIR/registration-token")
 GATEWAY_ADMIN_PASSWORD=$(cat "$password_file")
+# The key amp init writes beside the registration token, which amp-api reads
+# too: the gateway fingerprints API keys with it, and the audit trail matches
+# a fingerprint to its key and agent. Without it, API keys stay unattributed.
+GATEWAY_TRAFFIC_LOG_FINGERPRINT_KEY=
+fingerprint_file=$OUT_DIR/traffic-log-fingerprint-key
+if [ -n "$GATEWAY_TRAFFIC_LOGGING" ]; then
+  if [ -s "$fingerprint_file" ]; then
+    GATEWAY_TRAFFIC_LOG_FINGERPRINT_KEY=$(tr -d '\r\n' <"$fingerprint_file")
+  else
+    echo "gateway-config: $fingerprint_file is missing (amp init ai-gateway writes it); API keys in the audit trail stay unattributed" >&2
+  fi
+fi
 export GATEWAY_CONTROLPLANE_HOST GATEWAY_AMP_JWKS_URL GATEWAY_HOST GATEWAY_LISTENER_PORT \
-  GATEWAY_THUNDER_ISSUER GATEWAY_THUNDER_JWKS_URL GATEWAY_REGISTRATION_TOKEN GATEWAY_ADMIN_PASSWORD
+  GATEWAY_THUNDER_ISSUER GATEWAY_THUNDER_JWKS_URL GATEWAY_REGISTRATION_TOKEN GATEWAY_ADMIN_PASSWORD \
+  GATEWAY_TRAFFIC_LOGGING GATEWAY_TRAFFIC_LOG_FINGERPRINT_KEY
 
 # {{q NAME}} becomes NAME's value as a TOML basic string, {{NAME}} the bare
 # value; lines from {{if NAME}} to {{end}} stay only when NAME is set. The

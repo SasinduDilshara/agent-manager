@@ -108,6 +108,10 @@ modules:
       default_gateway_name: default
       default_gateway_vhost: ${env:STACK_GATEWAY_VHOST:-http://default-default.gateway.localhost:19080}
       default_gateway_token: ${file:/amp/gw/registration-token:-}
+      # The key the bundled gateway fingerprints API keys with in its
+      # traffic-log lines, which amp-init writes beside the token: the audit
+      # trail matches a fingerprint to its key and agent.
+      traffic_log_fingerprint_key: ${file:/amp/gw/traffic-log-fingerprint-key:-}
       # Agent card fetches dial the gateway's service.
       a2a_card_fetch_dial_addr: gateway-runtime:19080
   # Traces, with the data plane in docker-compose.observability.yml: agents

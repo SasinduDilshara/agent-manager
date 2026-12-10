@@ -223,3 +223,32 @@ enabled = false
 artifacts_dir = "/etc/api-platform-gateway/immutable_gateway/artifacts"
 [mcp]
 append_resource_path_to_backend = false
+{{if GATEWAY_TRAFFIC_LOGGING}}
+# The audit trail: one traffic-log line per request, posted in batches to
+# amp-api's internal server with the gateway's registration token, where the
+# AI Gateway module attributes each call to its agent and the core stores it.
+# No request or response headers or bodies are captured. The gateway's labels
+# below are replaced by the gateway amp-api authenticates.
+[collector]
+request_headers = false
+response_headers = false
+request_body = false
+response_body = false
+[traffic_logging]
+enabled = true
+outputs = ["http"]
+masked_headers = ["authorization", "x-api-key", "api-key", "x-jwt-assertion"]
+gateway_id = "default"
+environment = "default"
+audit_claims = ["act"]
+token_fingerprint_key = {{q GATEWAY_TRAFFIC_LOG_FINGERPRINT_KEY}}
+[traffic_logging.http]
+endpoint = "https://{{GATEWAY_CONTROLPLANE_HOST}}/api/internal/v1/gateways/traffic-logs"
+[traffic_logging.http.auth]
+type = "header"
+[traffic_logging.http.auth.header]
+name = "api-key"
+value = {{q GATEWAY_REGISTRATION_TOKEN}}
+[traffic_logging.http.tls]
+insecure_skip_verify = true
+{{end}}
